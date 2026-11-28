@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""Concurrency and recovery contracts for the host-local resource scheduler."""
+from __future__ import annotations
+
+import multiprocessing as mp
+import os
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+from mlog_resource_scheduler import (ResourceCancelled, ResourceCapacityError,
+                                     ResourceRequest, ResourceScheduler,
+                                     ResourceTimeout, requests_for_tool)
+import mlog_resource_scheduler as resource_module
+
+
+def _process_holder(db, gate, events):
+    scheduler = ResourceScheduler(db)
+    req = ResourceRequest("hold", "worker", "sim", "host", timeout=5, lease_seconds=3)
+    gate.wait(5)
+    with scheduler.hold(req):
+        events.put(("start", time.monotonic()))
+        time.sleep(.25)
+        events.put(("end", time.monotonic()))
+
+
+def _crash_holder(db):
+    scheduler = ResourceScheduler(db)
+    req = ResourceRequest("crash", "worker", "world", "one", timeout=5, lease_seconds=.35)
+    lease = scheduler.acquire(req)
+    lease.__enter__()
+    os._exit(0)  # simulate process termination without lease cleanup
+
+
+class ResourceSchedulerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="mlog-resources-")
+        self.db = Path(self.tmp.name) / "resources.sqlite3"
+        self.scheduler = ResourceScheduler(self.db)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def request(self, task, *, kind="pool", rid="one", op="exclusive", **kw):
+        return ResourceRequest(task, kw.pop("principal", task), kind, rid,
+                               operation=op, **kw)
+
+    def test_same_resource_exclusive_and_metrics(self):
+        entered, release = threading.Event(), threading.Event()
+        finished = []
+        first = self.request("first")
+        second = self.request("second", timeout=2)
+
+        def hold(req, wait=False):
+            with self.scheduler.hold(req):
+                if wait:
+                    entered.set()
+                    release.wait(2)
+                else:
+                    finished.append("second")
+
+        t1 = threading.Thread(target=hold, args=(first, True))
+        t1.start()
+        self.assertTrue(entered.wait(1))
+        t2 = threading.Thread(target=hold, args=(second, False))
+        t2.start()
+        time.sleep(.1)
+        self.assertEqual(finished, [])
+        release.set()
+        t1.join(2); t2.join(2)
+        self.assertEqual(finished, ["second"])
+        metrics = self.scheduler.snapshot()["pool/one"]
+        self.assertGreaterEqual(metrics["resource_wait_seconds"], .08)
+        self.assertGreater(metrics["resource_hold_seconds"], 0)
+        self.assertGreaterEqual(metrics["max_queue_depth"], 1)
+
+    def test_queued_principals_rotate_before_same_principal_backlog(self):
+        active = self.request("active-p1", principal="p1")
+        lease = self.scheduler.acquire(active)
+        lease.__enter__()
+        p1_first = self.request("p1-first", principal="p1")
+        p1_second = self.request("p1-second", principal="p1")
+        p2_first = self.request("p2-first", principal="p2")
+        deadlines = {r.request_id: self.scheduler._admit(r)
+                     for r in (p1_first, p1_second, p2_first)}
+        lease.release()
+        self.assertIsNone(self.scheduler._attempt_grant(p1_first, deadlines[p1_first.request_id]))
+        self.assertIsNotNone(self.scheduler._attempt_grant(p2_first, deadlines[p2_first.request_id]))
+        self.scheduler._release(p2_first, 0)
+        self.assertIsNotNone(self.scheduler._attempt_grant(p1_first, deadlines[p1_first.request_id]))
+        self.scheduler._release(p1_first, 0)
+        self.assertIsNotNone(self.scheduler._attempt_grant(p1_second, deadlines[p1_second.request_id]))
+        self.scheduler._release(p1_second, 0)
+
+    def test_different_resources_run_at_the_same_time(self):
+        both = threading.Barrier(2)
+        done = []
+        def work(rid):
+            with self.scheduler.hold(self.request(rid, rid=rid)):
+                both.wait(2)
+                done.append(rid)
+        threads = [threading.Thread(target=work, args=(rid,)) for rid in ("a", "b")]
+        for thread in threads: thread.start()
+        for thread in threads: thread.join(3)
+        self.assertEqual(set(done), {"a", "b"})
+
+    def test_mcp_knowledge_fallback_uses_static_pool(self):
+        requests = requests_for_tool("mlog_kb", {"query": "world"},
+                                     task_id="kb-1", principal="alice",
+                                     root=ROOT)
+        self.assertEqual(len(requests), 1)
+        self.assertEqual((requests[0].resource_type, requests[0].operation),
+                         ("static_pool", "read"))
+
+    def test_artifact_paths_coordinate_readers_with_writers(self):
+        common = {"task_id": "file-test", "principal": "alice", "root": ROOT}
+        reader = requests_for_tool("mlog_extract", {"path": "out/shared.mlog"}, **common)
+        writer = requests_for_tool("mindcode_compile", {"source": "end", "out": "out/shared.mlog"}, **common)
+        read_target = next(r for r in reader if r.resource_type == "artifact")
+        write_target = next(r for r in writer if r.resource_type == "artifact")
+        self.assertEqual(read_target.resource_id, write_target.resource_id)
+        self.assertEqual((read_target.operation, write_target.operation), ("read", "write"))
+
+    def test_multiresource_readers_do_not_deadlock_each_other(self):
+        completed = []
+        errors = []
+        def work(index):
+            requests = requests_for_tool("mlog_check", {"path": "out/shared.mlog"},
+                task_id="bundle-%d" % index, principal="alice", root=ROOT)
+            try:
+                with self.scheduler.hold_many(requests):
+                    time.sleep(.02)
+                    completed.append(index)
+            except Exception as exc:
+                errors.append(exc)
+        threads = [threading.Thread(target=work, args=(n,)) for n in range(8)]
+        for thread in threads: thread.start()
+        for thread in threads: thread.join(4)
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        self.assertEqual(errors, [])
+        self.assertEqual(len(completed), 8)
+
+    def test_kb_build_waits_for_search_reader_on_the_same_database(self):
+        import kb
+        db = Path(self.tmp.name) / "kb.sqlite3"
+        reader = ResourceRequest("kb-reader", "alice", "knowledge",
+                                 str(db.resolve()), operation="read", capacity=4)
+        entered = threading.Event()
+        calls = []
+        def build_unlocked(quiet=False):
+            entered.set()
+            calls.append(quiet)
+            return {"ok": True}
+        with patch.object(resource_module, "SCHEDULER", self.scheduler), \
+                patch.object(kb, "DB_PATH", db), \
+                patch.object(kb, "_build_unlocked", side_effect=build_unlocked):
+            with self.scheduler.hold(reader):
+                thread = threading.Thread(target=kb.build, kwargs={"quiet": True})
+                thread.start()
+                self.assertFalse(entered.wait(.15))
+            thread.join(2)
+        self.assertFalse(thread.is_alive())
+        self.assertTrue(entered.is_set())
+        self.assertEqual(calls, [True])
+
+    def test_shared_reads_then_exclusive_writer(self):
+        entered = threading.Barrier(3)
+        release = threading.Event()
+        writer_entered = threading.Event()
+        def reader(n):
+            req = self.request("r%d" % n, op="read", capacity=2)
+            with self.scheduler.hold(req):
+                entered.wait(2)
+                release.wait(2)
+        readers = [threading.Thread(target=reader, args=(n,)) for n in range(2)]
+        for thread in readers: thread.start()
+        entered.wait(2)
+        def writer():
+            with self.scheduler.hold(self.request("writer", op="write", capacity=2, timeout=2)):
+                writer_entered.set()
+        wt = threading.Thread(target=writer); wt.start()
+        time.sleep(.1)
+        self.assertFalse(writer_entered.is_set())
+        release.set()
+        for thread in readers: thread.join(2)
+        wt.join(2)
+        self.assertTrue(writer_entered.is_set())
+
+    def test_queue_full_and_timeout_are_distinct(self):
+        active = self.scheduler.acquire(self.request("active"))
+        active.__enter__()
+        try:
+            with self.assertRaises(ResourceCapacityError):
+                self.scheduler.acquire(self.request("no-queue", queue_limit=0, timeout=1))
+            with self.assertRaises(ResourceTimeout):
+                self.scheduler.acquire(self.request("timeout", queue_limit=2, timeout=.08))
+        finally:
+            active.release()
+
+    def test_waiting_request_can_be_cancelled(self):
+        active = self.scheduler.acquire(self.request("active")); active.__enter__()
+        token = threading.Event()
+        req = self.request("cancel-me", timeout=3, cancellation_token=token)
+        errors = []
+        def wait():
+            try: self.scheduler.acquire(req)
+            except Exception as exc: errors.append(exc)
+        thread = threading.Thread(target=wait); thread.start()
+        time.sleep(.1); token.set(); thread.join(2)
+        active.release()
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], ResourceCancelled)
+
+    def test_cancel_notification_targets_only_matching_principal(self):
+        token = threading.Event()
+        req = self.request("rpc-77", principal="alice", cancellation_token=token)
+        lease = self.scheduler.acquire(req)
+        lease.__enter__()
+        try:
+            self.assertEqual(self.scheduler.cancel_task("rpc-77", "bob"), 0)
+            self.assertEqual(self.scheduler.cancel_task("rpc-77", "alice"), 1)
+            deadline = time.monotonic() + 2
+            while not token.is_set() and time.monotonic() < deadline:
+                time.sleep(.02)
+            self.assertTrue(token.is_set())
+        finally:
+            lease.release()
+
+    def test_exception_releases_active_lease(self):
+        with self.assertRaisesRegex(RuntimeError, "boom"):
+            with self.scheduler.hold(self.request("throws")):
+                raise RuntimeError("boom")
+        with self.scheduler.hold(self.request("after")):
+            pass
+
+    def test_two_processes_share_capacity_one(self):
+        ctx = mp.get_context("spawn")
+        gate = ctx.Barrier(2)
+        events = ctx.Queue()
+        workers = [ctx.Process(target=_process_holder, args=(str(self.db), gate, events)) for _ in range(2)]
+        for process in workers: process.start()
+        for process in workers: process.join(8)
+        self.assertTrue(all(p.exitcode == 0 for p in workers))
+        rows = [events.get(timeout=1) for _ in range(4)]
+        starts = sorted(t for k, t in rows if k == "start")
+        ends = sorted(t for k, t in rows if k == "end")
+        self.assertEqual(len(starts), 2); self.assertEqual(len(ends), 2)
+        self.assertGreaterEqual(starts[1], ends[0])
+
+    def test_crashed_process_lease_expires(self):
+        ctx = mp.get_context("spawn")
+        process = ctx.Process(target=_crash_holder, args=(str(self.db),))
+        process.start(); process.join(5)
+        self.assertEqual(process.exitcode, 0)
+        start = time.monotonic()
+        req = self.request("after-crash", kind="world", rid="one", timeout=2, lease_seconds=1)
+        with self.scheduler.hold(req):
+            self.assertGreaterEqual(time.monotonic() - start, .3)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

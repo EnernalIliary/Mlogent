@@ -32,9 +32,8 @@ from __future__ import annotations
 import mlog_acl as ACL
 import mlog_resource_policy as LIMITS
 import mlog_oauth as OAUTH
+import mlog_resource_scheduler as RES
 import argparse
-import io
-import contextlib
 import json
 import os
 import socket
@@ -67,11 +66,7 @@ except Exception:  # pragma: no cover
 MAX_BODY = 8 * 1024 * 1024
 START = time.time()
 
-#: `mlog_fetch` hands back blobs the trimmed answers parked in `M._ARTIFACTS`.
-#: One dict, many threads: serialise dispatch so a fetch cannot read a half
-#: written entry, and so two calls cannot pick the same artifact id.
-_LOCK = threading.Lock()
-_TOOL_LOCK_WAIT_SECONDS = 90
+SCHEDULER = RES.SCHEDULER
 
 
 def _json_body(obj: bytes) -> dict:
@@ -109,6 +104,9 @@ def dispatch(payload, profile="runner", principal="static", apps=None):
     _t0 = time.time()
     _method = payload.get("method")
     _params = payload.get("params") if isinstance(payload.get("params"), dict) else {}
+    if _method == "notifications/cancelled":
+        SCHEDULER.cancel_task(str(_params.get("requestId", "")), principal or "anon")
+        return 202, None
     _name = _params.get("name")
     if not isinstance(_name, str):
         _name = ""
@@ -144,37 +142,28 @@ def dispatch(payload, profile="runner", principal="static", apps=None):
                                    "message": "请求太快，%d 秒后再试（%s，%s每分钟 %d 次）"
                                               % (_wait, ACL.get(profile).get("label") or profile,
                                                  label, ACL.rpm(profile, quota_tool))}}
-    # The simulator and artifact store share process state. Allow one tool
-    # call at a time, with a short wait for non-heavy calls.
-    # Metadata and ping do not mutate that state.
-    needs_lock = _method == "tools/call"
-    if needs_lock:
-        if not _LOCK.acquire(timeout=_TOOL_LOCK_WAIT_SECONDS):
-            return 200, _rpc_error(payload, -32003, "MCP is busy; retry shortly.")
     try:
-        special = apps.handle(payload, principal, lambda name: ACL.allows(profile, name)) if apps else None
-        if special is not None:
-            collected.append(special)
-        elif (W is not None and _method == "tools/call"
-                and _name in getattr(W, "HANDLERS", {})):
-            _buf = io.StringIO()
-            with contextlib.redirect_stdout(_buf):
-                W.handle(payload)
-            for _ln in _buf.getvalue().splitlines():
-                _ln = _ln.strip()
-                if _ln.startswith("{"):
-                    collected.append(json.loads(_ln))
-                    break
-            if not collected:
-                collected.append({"jsonrpc": "2.0", "id": payload.get("id"),
-                                   "result": {"content": [{"type": "text",
-                                               "text": "world 工具没有返回"}],
-                                              "isError": True}})
-        else:
-            M.handle(payload, emit=collected.append)
-    finally:
-        if needs_lock:
-            _LOCK.release()
+        arguments = _params.get("arguments") if isinstance(_params.get("arguments"), dict) else {}
+        requests = (RES.requests_for_tool(
+            _name, arguments, task_id=str(payload["id"] if payload.get("id") is not None else uuid.uuid4().hex),
+            principal=principal or "anon", root=HERE.parent,
+            world_tools=getattr(W, "HANDLERS", {}) if W is not None else (),
+            world_reads=(getattr(W, "_READ_CACHEABLE", set()) | {"world_cache_stats"}) if W is not None else (),
+        ) if _method == "tools/call" else [])
+        with SCHEDULER.hold_many(requests):
+            special = apps.handle(payload, principal, lambda name: ACL.allows(profile, name)) if apps else None
+            if special is not None:
+                collected.append(special)
+            elif (W is not None and _method == "tools/call"
+                    and _name in getattr(W, "HANDLERS", {})):
+                W.handle(payload, emit=collected.append)
+            else:
+                M.handle(payload, emit=collected.append)
+    except RES.ResourceError as exc:
+        return 200, {"jsonrpc": "2.0", "id": payload.get("id"), "result": {
+            "content": [{"type": "text", "text": "%s: %s" % (exc.code, exc)}],
+            "isError": True,
+        }}
     _reply = collected[0] if collected else None
     if isinstance(payload, dict) and payload.get("method") == "tools/call":
         _nm = (payload.get("params") or {}).get("name")
@@ -301,6 +290,7 @@ class Handler(BaseHTTPRequestHandler):
                 "repo": str(HERE.parent), "python": sys.version.split()[0],
                 "uptime_s": round(time.time() - START, 1),
                 "pid": os.getpid(),
+                "resources": SCHEDULER.snapshot(),
             })
             return
         if path == "/mcp":

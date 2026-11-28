@@ -40,6 +40,7 @@ import uuid
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import mlog_resource_scheduler as RES
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -57,10 +58,7 @@ from mlogent.mcp.apps import Apps
 MAX_BODY = 8 * 1024 * 1024
 START = time.time()
 
-# Legacy handlers share mutable task and executor state. The isolated
-# simulation worker does not need that lock, but only one job runs at a time.
-_LOCK = threading.Lock()
-_SIM_SLOT = threading.BoundedSemaphore(1)
+SCHEDULER = RES.SCHEDULER
 
 
 def _json_body(obj: bytes) -> dict:
@@ -86,27 +84,33 @@ def dispatch(payload, apps=None):
     if not isinstance(payload, dict) or "method" not in payload:
         return 200, {"jsonrpc": "2.0", "id": payload.get("id") if isinstance(payload, dict) else None,
                      "error": {"code": -32600, "message": "not a JSON-RPC request"}}
-    collected = []
-    if apps is not None:
-        with _LOCK:
-            special = apps.handle(payload)
-        if special is not None:
-            return 200, apps.decorate_reply(payload, special)
     params = payload.get("params")
-    if (payload["method"] == "tools/call" and isinstance(params, dict)
-            and params.get("name") == "mlog_sim"):
-        if not _SIM_SLOT.acquire(blocking=False):
+    collected = []
+    if payload.get("method") == "notifications/cancelled" and isinstance(params, dict):
+        SCHEDULER.cancel_task(str(params.get("requestId", "")), "local")
+        return 202, None
+    if payload.get("method") == "tools/call" and isinstance(params, dict):
+        name = str(params.get("name") or "")
+        arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+        requests = RES.requests_for_tool(name, arguments,
+                                         task_id=str(payload["id"] if payload.get("id") is not None else uuid.uuid4().hex),
+                                         principal="local", root=HERE.parent)
+        try:
+            with SCHEDULER.hold_many(requests):
+                special = apps.handle(payload) if apps is not None else None
+                if special is not None:
+                    return 200, apps.decorate_reply(payload, special)
+                M.handle(payload, emit=collected.append)
+        except RES.ResourceError as exc:
             return 200, {"jsonrpc": "2.0", "id": payload.get("id"), "result": {
-                "content": [{"type": "text", "text": "simulation_busy: one simulation is already running"}],
+                "content": [{"type": "text", "text": "%s: %s" % (exc.code, exc)}],
                 "isError": True,
             }}
-        try:
-            M.handle(payload, emit=collected.append)
-        finally:
-            _SIM_SLOT.release()
     else:
-        with _LOCK:
-            M.handle(payload, emit=collected.append)
+        special = apps.handle(payload) if apps is not None else None
+        if special is not None:
+            return 200, apps.decorate_reply(payload, special)
+        M.handle(payload, emit=collected.append)
     reply = collected[0] if collected else None
     if apps is not None and reply is not None:
         if payload["method"] == "tools/list":
@@ -166,6 +170,7 @@ class Handler(BaseHTTPRequestHandler):
                 "repo": str(HERE.parent), "python": sys.version.split()[0],
                 "uptime_s": round(time.time() - START, 1),
                 "pid": os.getpid(),
+                "resources": SCHEDULER.snapshot(),
             })
             return
         if path == "/mcp":

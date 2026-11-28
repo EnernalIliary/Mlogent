@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Repeatable local HTTP/MCP load baseline for Phase 2.0.
 
-This is a measurement harness, not a product scheduler change. It launches the
-real MCP HTTP handler in-process so it can also record time waiting on the
-existing global tool lock. Simulations still run through the real bounded
-worker and local Mindustry executor.
+This measurement harness repeats the HTTP MCP workload for scheduler changes.
+It launches the real MCP HTTP handler in-process and records per-resource wait,
+hold and queue metrics. Simulations run through the bounded worker and local
+Mindustry executor.
 
     python tests/performance/run_phase2_load.py --rounds 3
     python tests/performance/run_phase2_load.py --rounds 3 --report out/_phase2load/run.json
@@ -17,7 +17,6 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import math
-import statistics
 import sys
 import threading
 import time
@@ -31,37 +30,6 @@ sys.path.insert(0, str(ROOT / "tools"))
 import mlog_mcp_http as http  # noqa: E402
 import msch  # noqa: E402
 import mlogsim  # noqa: E402
-
-
-class TimedLock:
-    """Drop-in context lock that records acquisition wait for this run."""
-
-    def __init__(self):
-        self._lock = threading.Lock()
-        self._guard = threading.Lock()
-        self.waits: list[float] = []
-
-    def acquire(self, blocking=True, timeout=-1):
-        start = time.perf_counter()
-        if timeout == -1:
-            acquired = self._lock.acquire(blocking)
-        else:
-            acquired = self._lock.acquire(blocking, timeout)
-        elapsed = time.perf_counter() - start
-        if acquired:
-            with self._guard:
-                self.waits.append(elapsed)
-        return acquired
-
-    def release(self):
-        self._lock.release()
-
-    def __enter__(self):
-        self.acquire()
-        return self
-
-    def __exit__(self, *_exc):
-        self.release()
 
 
 STATIC_LOGIC = "set counter 0\nop add counter counter 1\nprint counter\nend\n"
@@ -159,7 +127,7 @@ def run_wave(base: str, concurrency: int, round_index: int, input_path: str):
         return rows
 
 
-def summarize(rows: list[dict], waits: list[float], concurrency: int):
+def summarize(rows: list[dict], resources: dict, concurrency: int):
     latencies = [row["latency_s"] for row in rows]
     good = [row for row in rows if row.get("valid_json") and not row.get("tool_error")]
     expected_busy = [r for r in rows if r.get("tool_error") and "simulation_busy" in r.get("tool_error_message", "")]
@@ -195,8 +163,12 @@ def summarize(rows: list[dict], waits: list[float], concurrency: int):
         "throughput_rps": len(good) / duration if duration > 0 else 0,
         "latency_s": {"p50": percentile(latencies, .50), "p95": percentile(latencies, .95),
                       "p99": percentile(latencies, .99), "max": max(latencies, default=0)},
-        "max_mcp_lock_wait_s": max(waits, default=0),
-        "mean_mcp_lock_wait_s": statistics.fmean(waits) if waits else 0,
+        "resources": resources,
+        "resource_wait_seconds": sum(v.get("resource_wait_seconds", 0) for v in resources.values()),
+        "resource_hold_seconds": sum(v.get("resource_hold_seconds", 0) for v in resources.values()),
+        "resource_queue_depth": max((v.get("resource_queue_depth", 0) for v in resources.values()), default=0),
+        "max_resource_queue_depth": max((v.get("max_queue_depth", 0) for v in resources.values()), default=0),
+        "max_resource_wait_seconds": max((v.get("max_wait_seconds", 0) for v in resources.values()), default=0),
         "simulation": {"requests": len(sim_rows), "successes": len(completed_sim_rows),
                        "backpressure_rejections": len(sim_rows) - len(completed_sim_rows),
                        "p50_s": percentile([x["latency_s"] for x in completed_sim_rows], .50),
@@ -227,8 +199,7 @@ def main():
     input_file.write_text(STATIC_LOGIC, encoding="utf-8", newline="\n")
     input_path = input_file.relative_to(ROOT).as_posix()
 
-    lock = TimedLock()
-    http._LOCK = lock
+    scheduler = http.SCHEDULER
     server = http.Server(("127.0.0.1", 0), http.Handler, quiet=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -238,18 +209,19 @@ def main():
     started_utc = datetime.now(timezone.utc).isoformat()
     try:
         for concurrency in levels:
-            lock.waits.clear()
+            scheduler.reset_metrics()
             rows = []
             rounds = max(args.rounds, 5) if concurrency == 1 else args.rounds
             for round_index in range(rounds):
                 rows.extend(run_wave(base, concurrency, round_index, input_path))
-            summary = summarize(rows, list(lock.waits), concurrency)
+            resources = scheduler.snapshot()
+            summary = summarize(rows, resources, concurrency)
             summary["rounds"] = rounds
             summaries.append(summary)
             all_rows.extend(rows)
-            print("concurrency=%d requests=%d throughput=%.2f/s p95=%.3fs max-lock-wait=%.3fs sim-p95=%s"
+            print("concurrency=%d requests=%d throughput=%.2f/s p95=%.3fs max-resource-wait=%.3fs sim-p95=%s"
                   % (concurrency, summary["requests"], summary["throughput_rps"],
-                     summary["latency_s"]["p95"], summary["max_mcp_lock_wait_s"],
+                     summary["latency_s"]["p95"], summary["max_resource_wait_seconds"],
                      "n/a" if summary["simulation"]["p95_s"] is None else "%.3fs" % summary["simulation"]["p95_s"]),
                   flush=True)
     finally:
@@ -264,7 +236,7 @@ def main():
                         "jar_sha256": hashlib.sha256(Path(jar).read_bytes()).hexdigest(),
                         "protocol": "HTTP MCP /mcp, loopback, no auth"},
         "method": {"rounds": args.rounds, "simulation_ticks": 240, "simulation_rt": .5,
-                   "lock_wait_metric": "observed acquisition wait on mlog_mcp_http._LOCK; simulations bypass this lock",
+                   "resource_metrics": "per-type waits/holds/queue depth from the SQLite scheduler; pre-2.1 results used only the legacy HTTP mutex wait",
                    "fairness": "Jain index over successful requests per virtual client over the same test window; not authenticated multi-user policy"},
         "summary": summaries, "requests": all_rows,
     }

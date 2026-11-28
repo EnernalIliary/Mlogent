@@ -41,6 +41,9 @@ import hashlib
 import json
 import os
 import time
+import functools
+import inspect
+import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -312,6 +315,35 @@ def clear(task_id: str | None = None, path: str | None = None) -> list:
     return gone
 
 
+def _guard_store(fn):
+    """Serialize only one short JSON read-modify-write section across processes."""
+    @functools.wraps(fn)
+    def guarded(*args, **kwargs):
+        from mlog_resource_scheduler import ResourceRequest, SCHEDULER
+        bound = inspect.signature(fn).bind_partial(*args, **kwargs).arguments
+        store = os.path.abspath(bound.get("path") or default_dir())
+        task = bound.get("task")
+        task_id = (bound.get("task_id") or
+                   (task.get("task_id") if isinstance(task, dict) else None) or
+                   "task-state-" + uuid.uuid4().hex)
+        request = ResourceRequest(task_id=task_id,
+                                  principal=os.environ.get("MLOG_PRINCIPAL", "local"),
+                                  resource_type="task_state", resource_id=store,
+                                  operation="write", timeout=10, queue_limit=64)
+        with SCHEDULER.hold(request):
+            return fn(*args, **kwargs)
+    return guarded
+
+
+# Keep the lease around each individual file update, never around a full
+# compile/simulation pipeline that calls record() between stages.
+begin = _guard_store(begin)
+record = _guard_store(record)
+note = _guard_store(note)
+resume = _guard_store(resume)
+clear = _guard_store(clear)
+
+
 # ------------------------------------------------------------------- CLI
 
 def _print(obj) -> None:
@@ -408,11 +440,14 @@ def selftest() -> int:
                                                      KeyError))
     check("clear removes the file", clear(a["task_id"], path=tmp) == [a["task_id"]])
     check("after clear there is nothing", load(a["task_id"], path=tmp) is None)
+    b = begin(source="print 3", path=tmp)
+    check("positional clear uses the correct store lock",
+          clear(b["task_id"], tmp) == [b["task_id"]])
     check("summary_of(None) is None", summary_of(None) is None)
 
     for name in fails:
         print("FAIL %s" % name)
-    print("%d checks, %d failure(s)" % (15, len(fails)))
+    print("%d checks, %d failure(s)" % (16, len(fails)))
     return 0 if not fails else 1
 
 

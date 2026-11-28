@@ -30,6 +30,8 @@ import os
 import re
 import sqlite3
 import sys
+import threading
+import uuid
 from pathlib import Path
 
 for _s in (sys.stdin, sys.stdout, sys.stderr):
@@ -127,6 +129,7 @@ if MODE not in ("hybrid", "dense", "sparse"):
 
 _EMB = None
 _RR = None
+_MODEL_LOCK = threading.Lock()
 
 
 def _ensure_libs() -> None:
@@ -137,18 +140,22 @@ def _ensure_libs() -> None:
 def _embedder():
     global _EMB
     if _EMB is None:
-        _ensure_libs()
-        from fastembed import TextEmbedding
-        _EMB = TextEmbedding(model_name=EMB_MODEL, cache_dir=str(MODELS))
+        with _MODEL_LOCK:
+            if _EMB is None:
+                _ensure_libs()
+                from fastembed import TextEmbedding
+                _EMB = TextEmbedding(model_name=EMB_MODEL, cache_dir=str(MODELS))
     return _EMB
 
 
 def _reranker():
     global _RR
     if _RR is None:
-        _ensure_libs()
-        from fastembed.rerank.cross_encoder import TextCrossEncoder
-        _RR = TextCrossEncoder(model_name=RERANK_MODEL, cache_dir=str(MODELS))
+        with _MODEL_LOCK:
+            if _RR is None:
+                _ensure_libs()
+                from fastembed.rerank.cross_encoder import TextCrossEncoder
+                _RR = TextCrossEncoder(model_name=RERANK_MODEL, cache_dir=str(MODELS))
     return _RR
 
 
@@ -412,11 +419,11 @@ def _corpus() -> list[tuple[Path, str]]:
 
 
 # ---------------------------------------------------------------- index
-def build(quiet: bool = False) -> dict:
+def _build_unlocked(quiet: bool = False) -> dict:
     KB_DIR.mkdir(parents=True, exist_ok=True)
-    if DB_PATH.exists():
-        DB_PATH.unlink()
-    conn = sqlite3.connect(DB_PATH)
+    building = DB_PATH.with_name(DB_PATH.name + ".building")
+    building.unlink(missing_ok=True)
+    conn = sqlite3.connect(building)
     conn.executescript(
         """CREATE TABLE chunks(
                id INTEGER PRIMARY KEY, path TEXT, start INTEGER, end INTEGER,
@@ -467,11 +474,27 @@ def build(quiet: bool = False) -> dict:
     conn.commit()
     n = conn.execute("SELECT count(*) FROM chunks").fetchone()[0]
     conn.close()
+    os.replace(building, DB_PATH)
     stats = {"chunks": n, "files": len({r[0] for r in rows}),
              "data_tables": len(data_summaries)}
     if not quiet:
         print(json.dumps(stats, ensure_ascii=False))
     return stats
+
+
+def _knowledge_request(operation, *, timeout):
+    from mlog_resource_scheduler import ResourceRequest, current_resource_principal
+    return ResourceRequest(task_id="kb-" + uuid.uuid4().hex,
+                           principal=current_resource_principal() or "knowledge-service",
+                           resource_type="knowledge", resource_id=str(DB_PATH.resolve()),
+                           operation=operation, timeout=timeout,
+                           capacity=4 if operation == "read" else 1, queue_limit=8)
+
+
+def build(quiet: bool = False) -> dict:
+    from mlog_resource_scheduler import SCHEDULER
+    with SCHEDULER.hold(_knowledge_request("write", timeout=120)):
+        return _build_unlocked(quiet)
 
 
 def _open() -> sqlite3.Connection:
@@ -558,8 +581,8 @@ def _sparse(conn, query: str, candidates: int) -> list[tuple[int, float]]:
     return [(rid, weight[rid]) for rid in ordered]
 
 
-def search(query: str, k: int = 6, kind: str | None = None,
-           rerank: bool = False, candidates: int | None = None) -> list[dict]:
+def _search_unlocked(query: str, k: int = 6, kind: str | None = None,
+                     rerank: bool = False, candidates: int | None = None) -> list[dict]:
     """A/B/C 三开关默认全开（KB_ONLY_KNOWLEDGE / KB_DEDUPE_FILE / KB_ASCII_BOOST 置 0 回退）。
 
     返回项里的 score 是 RRF 融合分（名次派生，区分度天生只有百分之几），sim 是与问题的
@@ -656,6 +679,16 @@ def search(query: str, k: int = 6, kind: str | None = None,
                     "score": round(sc, 4), "sim": round(sim_by_id.get(lst[0][1], 0.0), 3),
                     "n_chunks": len(parts)})
     return out
+
+
+def search(query: str, k: int = 6, kind: str | None = None,
+           rerank: bool = False, candidates: int | None = None) -> list[dict]:
+    from mlog_resource_scheduler import SCHEDULER
+    request = _knowledge_request("read", timeout=30)
+    if SCHEDULER.owns_current_resource("knowledge", request.resource_id):
+        return _search_unlocked(query, k, kind, rerank, candidates)
+    with SCHEDULER.hold(request):
+        return _search_unlocked(query, k, kind, rerank, candidates)
 
 
 def _format(results: list[dict]) -> str:

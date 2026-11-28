@@ -28,8 +28,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import sys
+import threading
 import time
 
 SCHEMA = "mlog-cache/v1"
@@ -94,7 +96,10 @@ def put(namespace: str, cache_key: str, value, *, force: bool = False) -> bool:
     try:
         os.makedirs(directory, exist_ok=True)
         final = os.path.join(directory, cache_key + ".json")
-        tmp = final + ".%d.tmp" % os.getpid()
+        # Same-key writers may overlap in one process. A pid-only temp name
+        # lets two threads truncate or replace each other's partial JSON.
+        tmp = final + ".%d.%d.%s.tmp" % (os.getpid(), threading.get_ident(),
+                                           secrets.token_hex(4))
         record = {"schema": SCHEMA, "namespace": namespace, "key": cache_key,
                   "stored": time.strftime("%Y-%m-%dT%H:%M:%S"), "value": value}
         with open(tmp, "w", encoding="utf-8", newline="\n") as fh:

@@ -661,6 +661,24 @@ class Simulation(unittest.TestCase):
         self.assertEqual(mlog_mcp._bounded_sim_worker([sys.executable, "-c", "print('ready')"]).strip(),
                          "ready")
 
+    def test_worker_cancellation_reaps_process(self):
+        cancellation = threading.Event()
+        started = threading.Event()
+        original = mlog_mcp._simulation.bounded_worker
+        def run(command, **kwargs):
+            started.set()
+            return original(command, **kwargs)
+        with patch.object(mlog_mcp._simulation, "bounded_worker", side_effect=run):
+            with patch.object(mlog_mcp._resource_scheduler, "current_cancellation_token",
+                              return_value=cancellation):
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    pending = pool.submit(mlog_mcp._bounded_sim_worker,
+                        [sys.executable, "-c", "import time; time.sleep(4)"])
+                    self.assertTrue(started.wait(1))
+                    cancellation.set()
+                    with self.assertRaisesRegex(RuntimeError, "cancelled"):
+                        pending.result(timeout=3)
+
     def test_simulation_slot_allows_other_rpc(self):
         started = threading.Event()
         release = threading.Event()
@@ -679,12 +697,14 @@ class Simulation(unittest.TestCase):
                     ping = pool.submit(mlog_mcp_http.dispatch,
                                        {"jsonrpc": "2.0", "id": 2, "method": "ping"})
                     self.assertEqual(ping.result(timeout=2)[1]["result"], {})
-                    _, busy = mlog_mcp_http.dispatch(self.call({"logic": "end"}, rid=3))
-                    self.assertTrue(busy["result"]["isError"])
-                    self.assertIn("simulation_busy", busy["result"]["content"][0]["text"])
+                    queued = pool.submit(mlog_mcp_http.dispatch,
+                                         self.call({"logic": "end"}, rid=3))
+                    time.sleep(.1)
+                    self.assertFalse(queued.done())
                 finally:
                     release.set()
                 self.assertFalse(running.result(timeout=2)[1]["result"]["isError"])
+                self.assertFalse(queued.result(timeout=2)[1]["result"]["isError"])
             self.assertFalse(mlog_mcp_http.dispatch(self.call({"logic": "end"}))[1]["result"]["isError"])
 
 
@@ -1079,29 +1099,43 @@ class ProfileOAuth(unittest.TestCase):
 
 
 class ProfilePolicy(unittest.TestCase):
-    def test_tool_call_waits_for_a_busy_mcp_worker(self):
-        lock = mlog_mcp_http_profiles._LOCK
-        self.assertTrue(lock.acquire(timeout=1))
+    def test_cancellation_notification_is_forwarded_with_authenticated_principal(self):
+        request = {"jsonrpc": "2.0", "method": "notifications/cancelled",
+                   "params": {"requestId": 42, "reason": "client cancelled"}}
+        with patch.object(mlog_mcp_http_profiles.SCHEDULER, "cancel_task", return_value=1) as cancel:
+            status, reply = mlog_mcp_http_profiles.dispatch(
+                request, principal="alice", profile="runner")
+        self.assertEqual((status, reply), (202, None))
+        cancel.assert_called_once_with("42", "alice")
 
+    def test_independent_static_calls_do_not_wait_for_one_another(self):
+        first_started = threading.Event()
+        release_first = threading.Event()
+        calls = 0
+        call_lock = threading.Lock()
         def handle(payload, emit):
+            nonlocal calls
+            with call_lock:
+                calls += 1
+                number = calls
+            if number == 1:
+                first_started.set()
+                if not release_first.wait(3):
+                    raise RuntimeError("test failed to release first request")
             emit({"jsonrpc": "2.0", "id": payload.get("id"),
                   "result": {"content": [{"type": "text", "text": "ok"}],
                              "isError": False}})
-
         request = {"jsonrpc": "2.0", "id": 91, "method": "tools/call",
                    "params": {"name": "mlog_check", "arguments": {}}}
-        try:
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                with patch.object(mlog_mcp_http_profiles.M, "handle", side_effect=handle):
-                    pending = pool.submit(mlog_mcp_http_profiles.dispatch, request)
-                    time.sleep(0.05)
-                    self.assertFalse(pending.done())
-                    lock.release()
-                    _, reply = pending.result(timeout=2)
-        finally:
-            if lock.locked():
-                lock.release()
-
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            with patch.object(mlog_mcp_http_profiles.M, "handle", side_effect=handle):
+                first = pool.submit(mlog_mcp_http_profiles.dispatch, request)
+                self.assertTrue(first_started.wait(1))
+                second = pool.submit(mlog_mcp_http_profiles.dispatch,
+                    {**request, "id": 92})
+                _, reply = second.result(timeout=1)
+                release_first.set()
+                first.result(timeout=2)
         self.assertFalse(reply["result"]["isError"])
 
     def test_tools_list_is_filtered_by_profile(self):
