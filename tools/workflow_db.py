@@ -65,6 +65,41 @@ MIGRATIONS = (
         "INSERT INTO workflow_meta(key,value) VALUES('created_at',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
         "PRAGMA application_id = %d" % APPLICATION_ID,
     )),
+    Migration(2, "task_state_cas", (
+        """CREATE TABLE tasks (
+            task_id TEXT PRIMARY KEY,
+            revision INTEGER NOT NULL CHECK(revision > 0),
+            schema TEXT NOT NULL,
+            source_version TEXT,
+            source_sha256 TEXT,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL,
+            archived_at TEXT,
+            payload_json TEXT NOT NULL
+        )""",
+        """CREATE TABLE task_events (
+            event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id TEXT NOT NULL REFERENCES tasks(task_id),
+            revision INTEGER NOT NULL CHECK(revision > 0),
+            event_type TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            UNIQUE(task_id, revision)
+        )""",
+        "CREATE INDEX tasks_active_updated_idx ON tasks(archived_at, updated DESC)",
+        "CREATE INDEX task_events_task_revision_idx ON task_events(task_id, revision)",
+        "CREATE TRIGGER task_events_no_update BEFORE UPDATE ON task_events "
+        "BEGIN SELECT RAISE(ABORT,'task_events are append-only'); END",
+        "CREATE TRIGGER task_events_no_delete BEFORE DELETE ON task_events "
+        "BEGIN SELECT RAISE(ABORT,'task_events are append-only'); END",
+        """CREATE TABLE task_imports (
+            source_path TEXT PRIMARY KEY,
+            snapshot_path TEXT NOT NULL,
+            snapshot_sha256 TEXT NOT NULL,
+            task_count INTEGER NOT NULL CHECK(task_count >= 0),
+            imported_at TEXT NOT NULL
+        )""",
+    )),
 )
 
 

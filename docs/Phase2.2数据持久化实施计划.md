@@ -1,6 +1,6 @@
 # Phase 2.2 数据持久化实施计划
 
-状态：Phase 2.2-A Revision 1 已冻结；Phase 2.2-B0 已完成并通过隔离验收。下一阶段为 Phase 2.2-B1（Task State 跨进程 CAS），须单独启动和评审。B0 仅建设 Workflow DB 基础设施，不迁移业务数据，也不修改 Scheduler 调度核心。
+状态：Phase 2.2-A Revision 1 已冻结；B0 已提交；B1 Task State CAS 已实施并通过针对性回归，等待独立提交与评审。B1 只迁移 Task State，不迁移 Job/Chat，不改 Scheduler 调度算法。
 
 ## 1. 目标和基线
 
@@ -22,9 +22,11 @@ Workflow DB 版本规则：`schema_migrations(version, applied_at, checksum)` �
 
 ### Phase 2.2-B1：Task State CAS（最小一致性切片）
 
-迁移 `taskstate` 首选，先实现 `tasks` / `task_events`、revision CAS、状态迁移验证与 `source_sha256`。保留 task_id 与 `resume` 返回协议；有条件时建立兼容 facade，避免 caller 直连 JSON 结构。
+实现 `tasks` / `task_events` / `task_imports`，revision CAS、旧 Task schema 校验、完整 `source_sha256`。保留 `task_id` 与 `resume` 返回协议，通过现有 taskstate facade 避免 caller 直连存储结构。实现细节与证据见《Phase 2.2-B1 Task State CAS 交付报告.md》。
 
-每次 begin/record/note/resume 变更：短事务中 CAS state + event；若 record 没有改变状态也应按契约决定是否产生事件。`clear` 初期只做逻辑归档/软删除或受控删除，不以物理删历史作默认行为。多进程同 revision 的屏障测试必须得到一个成功、一个 conflict；不允许读改写后无条件覆盖。
+`begin` / `record` / `note` / `resume(source=...)` 的每次状态变更，在一个短事务中以预期 revision 执行 compare-and-swap 并追加事件；CAS 失败不得写事件。Task event 表由触发器保护为 append-only。`clear` 只做逻辑归档，保留事件。两个独立进程屏障测试必须得到一个成功、一个 conflict，且数据库中只有赢家状态及事件。
+
+迁移由 `python tools/taskstate.py migrate-json` 显式触发；迁移前要求停掉 Task State 写入者，并让进程共享同一个 `MLOG_WORKFLOW_DB`。迁移为旧 JSON 生成校验摘要快照，在同一 DB 事务导入 Task 和 `legacy_import` 事件。原 JSON 和快照由应用视为只读；事务失败时原目录不变、已验证快照保留、导入行全部回滚。检测到未导入的 JSON 时，强制切 SQLite 会拒绝启动。
 
 收益：先验证 Workflow DB 的 CAS 语义，任务状态体量小，迁移风险低。依赖 B0。风险：当前 Task 的 store lease 使用 canonical path，未来旧/新 store 配置可能并行写；迁移窗口须单写入者。
 

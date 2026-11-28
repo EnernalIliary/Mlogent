@@ -3,21 +3,18 @@
 
 An agent that validates the same program three times pays for the compile, the
 static pass and the simulation every time, and when it comes back after a failed
-attempt it has no record of *where* it failed.  This module stores that record:
-one JSON file per task, written before it is reported, holding the six fields the
-plan names -- ``task_id``, ``source_version``, ``completed_stages``,
-``failed_stages``, ``current_hypothesis``, ``next_step`` -- plus the history that
-makes them auditable.
+attempt it has no record of *where* it failed. This module keeps the existing
+Task API. Before explicit import it uses the legacy JSON files. Import creates a
+verified, application-read-only snapshot and copies rows into Workflow DB in one
+transaction; afterward SQLite writes use revision CAS and an append-only event
+row in that same transaction.
 
-Why jobqueue.Store instead of a second writer
---------------------------------------------
-Planning §5 P1 asks to check whether ``jobqueue.py`` can carry this before
-writing persistence again.  It can: ``Store`` already does the part that is easy
-to get wrong on Windows (tmp file + ``os.replace``, retry while a scanner or
-OneDrive holds the handle, half-written files are not records).  What does not
-fit is the *semantics* -- a job is addressed by its request body and has a state
-machine of its own -- so this module borrows the primitive and defines its own
-record.  A task file therefore costs what a job file costs: one small JSON.
+Legacy file backend
+-------------------
+Before import, the file backend continues using ``jobqueue.Store`` so existing
+callers and explicit test paths retain the original JSON contract. A successful
+import is recorded in Workflow DB; default calls then use SQLite, and this
+module no longer writes to the original JSON source directory.
 
 Why ``source_version`` is a content hash, not a counter
 ------------------------------------------------------
@@ -40,10 +37,15 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import time
 import functools
 import inspect
+import sqlite3
+import tempfile
 import uuid
+from contextlib import closing
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -63,8 +65,220 @@ def default_dir() -> str:
 HISTORY_MAX = 24
 
 
+class TaskConflict(RuntimeError):
+    """A Task changed after the caller read the revision it is submitting."""
+
+    def __init__(self, task_id: str, expected: int | None, actual: int | None):
+        self.task_id, self.expected, self.actual = task_id, expected, actual
+        super().__init__("task %s revision conflict: expected %s, found %s" %
+                         (task_id, expected, actual))
+
+
+TASKS_MAX = 64
+
+
+class WorkflowTaskStore:
+    """Task repository backed by Workflow DB with revision CAS and event rows."""
+
+    def __init__(self, *, initialize: bool = False, allow_legacy: bool = False):
+        import workflow_db as _db
+        self.db = _db
+        if initialize:
+            if not _db.database_path().is_file():
+                _db.initialize()
+            else:
+                try:
+                    _db.validate_schema()
+                except _db.WorkflowDBError:
+                    _db.initialize()
+        else:
+            _db.validate_schema()
+        self.path = str(_db.database_path())
+        if not allow_legacy:
+            self._require_legacy_import()
+
+    def _require_legacy_import(self) -> None:
+        source = str(Path(default_dir()).expanduser().resolve())
+        with closing(self.db.connect(self.path, readonly=True, require_wal_mode=False)) as cx:
+            row = cx.execute("SELECT 1 FROM task_imports WHERE source_path=? OR snapshot_path=?",
+                             (source, source)).fetchone()
+        if row is not None:
+            return
+        legacy = Path(source)
+        if legacy.is_dir() and any(legacy.glob("*.json")):
+            raise RuntimeError("legacy Task JSON exists but has not been imported; "
+                               "run `python tools/taskstate.py migrate-json` first")
+
+    def _connect(self):
+        return self.db.connect(self.path)
+
+    def _row_task(self, row):
+        task = json.loads(row["payload_json"])
+        task["revision"] = int(row["revision"])
+        return task
+
+    def load(self, task_id: str, *, include_archived: bool = False) -> dict | None:
+        where = "task_id=?" if include_archived else "task_id=? AND archived_at IS NULL"
+        with closing(self.db.connect(self.path, readonly=True, require_wal_mode=False)) as cx:
+            row = cx.execute("SELECT revision,payload_json FROM tasks WHERE " + where,
+                             (task_id,)).fetchone()
+        return self._row_task(row) if row else None
+
+    def ids(self, *, include_archived: bool = False) -> list[str]:
+        where = "" if include_archived else "WHERE archived_at IS NULL"
+        with closing(self.db.connect(self.path, readonly=True, require_wal_mode=False)) as cx:
+            return [row[0] for row in cx.execute(
+                "SELECT task_id FROM tasks " + where + " ORDER BY task_id")]
+
+    def save(self, task: dict, *, expected_revision: int | None = None,
+             event_type: str = "update") -> int:
+        task_id = str(task.get("task_id") or task.get("id") or "")
+        if not task_id:
+            raise ValueError("task_id is required")
+        if expected_revision is None and task.get("revision") is not None:
+            expected_revision = int(task["revision"])
+        with closing(self._connect()) as cx:
+            cx.execute("BEGIN IMMEDIATE")
+            try:
+                row = cx.execute("SELECT revision,archived_at FROM tasks WHERE task_id=?",
+                                 (task_id,)).fetchone()
+                if row is None:
+                    if expected_revision is not None:
+                        raise TaskConflict(task_id, expected_revision, None)
+                    revision = 1
+                    self._insert(cx, task_id, task, revision, event_type)
+                else:
+                    actual, archived_at = int(row[0]), row[1]
+                    if expected_revision is None:
+                        if archived_at is None:
+                            raise TaskConflict(task_id, None, actual)
+                    elif actual != expected_revision or archived_at is not None:
+                        raise TaskConflict(task_id, expected_revision, actual)
+                    revision = actual + 1
+                    self._update(cx, task_id, task, revision, actual, event_type)
+                cx.execute("COMMIT")
+            except BaseException:
+                if cx.in_transaction:
+                    cx.execute("ROLLBACK")
+                raise
+        task["revision"] = revision
+        return revision
+
+    @staticmethod
+    def _payload(task: dict, revision: int) -> str:
+        payload = dict(task)
+        payload["revision"] = revision
+        return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+    def _insert(self, cx, task_id: str, task: dict, revision: int, event_type: str) -> None:
+        payload = self._payload(task, revision)
+        cx.execute("""INSERT INTO tasks(task_id,revision,schema,source_version,source_sha256,
+            created,updated,archived_at,payload_json) VALUES(?,?,?,?,?,?,?,NULL,?)""",
+            (task_id, revision, task.get("schema") or SCHEMA, task.get("source_version"),
+             task.get("source_sha256"), task.get("created") or _now(),
+             task.get("updated") or _now(), payload))
+        self._event(cx, task_id, revision, event_type, payload)
+
+    def _update(self, cx, task_id: str, task: dict, revision: int,
+                expected_revision: int, event_type: str) -> None:
+        payload = self._payload(task, revision)
+        changed = cx.execute("""UPDATE tasks SET revision=?,schema=?,source_version=?,source_sha256=?,
+            created=?,updated=?,archived_at=NULL,payload_json=? WHERE task_id=? AND revision=?""",
+            (revision, task.get("schema") or SCHEMA, task.get("source_version"),
+             task.get("source_sha256"), task.get("created") or _now(),
+             task.get("updated") or _now(), payload, task_id, expected_revision)).rowcount
+        if changed != 1:
+            actual = cx.execute("SELECT revision FROM tasks WHERE task_id=?", (task_id,)).fetchone()
+            raise TaskConflict(task_id, expected_revision, int(actual[0]) if actual else None)
+        self._event(cx, task_id, revision, event_type, payload)
+
+    @staticmethod
+    def _event(cx, task_id: str, revision: int, event_type: str, payload: str) -> None:
+        cx.execute("INSERT INTO task_events(task_id,revision,event_type,created_at,payload_json) "
+                   "VALUES(?,?,?,?,?)", (task_id, revision, event_type, _now(), payload))
+
+    def archive(self, task_ids: list[str]) -> list[str]:
+        archived = []
+        with closing(self._connect()) as cx:
+            cx.execute("BEGIN IMMEDIATE")
+            try:
+                now = _now()
+                for task_id in task_ids:
+                    row = cx.execute("SELECT revision,payload_json FROM tasks "
+                                     "WHERE task_id=? AND archived_at IS NULL", (task_id,)).fetchone()
+                    if row is None:
+                        continue
+                    revision = int(row[0]) + 1
+                    task = json.loads(row[1])
+                    task["updated"] = now
+                    payload = self._payload(task, revision)
+                    cx.execute("UPDATE tasks SET revision=?,updated=?,archived_at=?,payload_json=? "
+                               "WHERE task_id=? AND revision=? AND archived_at IS NULL",
+                               (revision, now, now, payload, task_id, revision - 1))
+                    self._event(cx, task_id, revision, "archive", payload)
+                    archived.append(task_id)
+                cx.execute("COMMIT")
+            except BaseException:
+                if cx.in_transaction:
+                    cx.execute("ROLLBACK")
+                raise
+        return archived
+
+    def prune(self, keep: int = TASKS_MAX) -> None:
+        with closing(self.db.connect(self.path, readonly=True, require_wal_mode=False)) as cx:
+            rows = cx.execute("SELECT task_id FROM tasks WHERE archived_at IS NULL "
+                              "ORDER BY updated DESC,task_id DESC LIMIT -1 OFFSET ?",
+                              (keep,)).fetchall()
+        self.archive([row[0] for row in rows])
+
+
+def _legacy_source_imported(path: str | os.PathLike) -> bool:
+    import workflow_db as _db
+    if not _db.database_path().is_file():
+        return False
+    try:
+        with closing(_db.connect(readonly=True, require_wal_mode=False)) as cx:
+            user_version = int(cx.execute("PRAGMA user_version").fetchone()[0])
+            has_ledger = cx.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                                    "AND name='schema_migrations'").fetchone() is not None
+            max_version = (int(cx.execute("SELECT coalesce(max(version),0) FROM schema_migrations")
+                               .fetchone()[0]) if has_ledger else 0)
+            if max(user_version, max_version) < 2:
+                return False
+        _db.validate_schema()
+        with closing(_db.connect(readonly=True, require_wal_mode=False)) as cx:
+            normalized = str(Path(path).expanduser().resolve())
+            return cx.execute("SELECT 1 FROM task_imports WHERE source_path=? OR snapshot_path=?",
+                              (normalized, normalized)).fetchone() is not None
+    except (OSError, sqlite3.Error, _db.WorkflowDBError) as exc:
+        raise RuntimeError("Workflow DB cannot safely determine Task State backend") from exc
+
+
+def _legacy_imported() -> bool:
+    return _legacy_source_imported(default_dir())
+
+
+def _sqlite_selected(path: str | None = None) -> bool:
+    if path is not None:
+        return False
+    setting = os.environ.get("MLOG_TASK_BACKEND", "").strip().lower()
+    if setting in ("json", "file"):
+        if _legacy_imported():
+            raise RuntimeError("Task JSON was already imported and is now a read-only snapshot; "
+                               "remove MLOG_TASK_BACKEND=json")
+        return False
+    if setting == "sqlite":
+        return True
+    if setting:
+        raise ValueError("MLOG_TASK_BACKEND must be 'json' or 'sqlite'")
+    return _legacy_imported()
+
+
 def _store(path: str | None = None):
-    """The job queue's atomic writer, pointed at its own directory."""
+    """Use JSON for explicit legacy paths; opt into DB after import or config."""
+    if _sqlite_selected(path):
+        return WorkflowTaskStore(initialize=os.environ.get("MLOG_TASK_BACKEND", "").lower()
+                                 == "sqlite")
     import jobqueue as _q
     return _q.Store(path or default_dir())
 
@@ -73,6 +287,12 @@ def _ver(source: str | None) -> str | None:
     if source is None:
         return None
     return hashlib.sha256(source.encode("utf-8")).hexdigest()[:12]
+
+
+def _source_sha256(source: str | None) -> str | None:
+    if source is None:
+        return None
+    return hashlib.sha256(source.encode("utf-8")).hexdigest()
 
 
 def new_id(source: str = "", target: str = "") -> str:
@@ -85,15 +305,38 @@ def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def load(task_id: str, path: str | None = None) -> dict | None:
-    return _store(path).load(task_id)
+def _validate_legacy_task(task: dict, task_id: str, filename: str) -> None:
+    if task.get("task_id") != task_id or task.get("id") != task_id:
+        raise ValueError("legacy task id does not match filename: %s" % filename)
+    if task.get("schema") != SCHEMA:
+        raise ValueError("unsupported legacy Task schema in %s" % filename)
+    for key in ("completed_stages", "failed_stages", "stale_stages"):
+        values = task.get(key, [])
+        if not isinstance(values, list) or any(value not in STAGES for value in values):
+            raise ValueError("invalid %s in legacy task %s" % (key, filename))
+    if not isinstance(task.get("history", []), list):
+        raise ValueError("invalid history in legacy task %s" % filename)
+    digest = task.get("source_sha256")
+    if digest is not None and (not isinstance(digest, str) or len(digest) != 64 or
+                               any(ch not in "0123456789abcdef" for ch in digest.lower())):
+        raise ValueError("invalid source_sha256 in legacy task %s" % filename)
+    version = task.get("source_version")
+    if digest and version and version != digest[:12]:
+        raise ValueError("source hash fields disagree in legacy task %s" % filename)
 
 
-def ids(path: str | None = None) -> list:
-    return _store(path).ids()
+def load(task_id: str, path: str | None = None, *, include_archived: bool = False) -> dict | None:
+    st = _store(path)
+    if isinstance(st, WorkflowTaskStore):
+        return st.load(task_id, include_archived=include_archived)
+    return st.load(task_id)
 
 
-TASKS_MAX = 64
+def ids(path: str | None = None, *, include_archived: bool = False) -> list:
+    st = _store(path)
+    if isinstance(st, WorkflowTaskStore):
+        return st.ids(include_archived=include_archived)
+    return st.ids()
 
 
 def _prune(st, keep: int = TASKS_MAX) -> None:
@@ -103,6 +346,9 @@ def _prune(st, keep: int = TASKS_MAX) -> None:
     program would otherwise leave a directory that grows forever, and the old
     ones are the ones nobody is resuming.
     """
+    if isinstance(st, WorkflowTaskStore):
+        st.prune(keep)
+        return
     rows = []
     for tid in st.ids():
         try:
@@ -132,6 +378,7 @@ def _blank(task_id: str, target: str) -> dict:
         "updated": _now(),
         "target": target,
         "source_version": None,
+        "source_sha256": None,
         "completed_stages": [],
         "failed_stages": [],
         "stale_stages": [],
@@ -156,7 +403,7 @@ def begin(*, task_id: str | None = None, source: str | None = None,
     if next_step:
         task["next_step"] = next_step
     task["updated"] = _now()
-    st.save(task)
+    _save(st, task, "begin")
     _prune(st)
     return task
 
@@ -171,7 +418,9 @@ def _set_source(task: dict, source: str) -> bool:
     something to re-check, not as a known-good skip.
     """
     ver = _ver(source)
-    if task.get("source_version") == ver:
+    digest = _source_sha256(source)
+    if task.get("source_version") == ver and task.get("source_sha256") in (None, digest):
+        task["source_sha256"] = digest
         return False
     if task.get("completed_stages"):
         moved = list(task["completed_stages"])
@@ -179,7 +428,17 @@ def _set_source(task: dict, source: str) -> bool:
                                       key=STAGES.index)
         task["completed_stages"] = []
     task["source_version"] = ver
+    task["source_sha256"] = digest
     return True
+
+
+def _save(st, task: dict, event_type: str) -> None:
+    if isinstance(st, WorkflowTaskStore):
+        st.save(task, event_type=event_type)
+    else:
+        if _legacy_source_imported(st.path):
+            raise RuntimeError("Task JSON was already imported and is now a read-only snapshot")
+        st.save(task)
 
 
 def record(task: dict, *, stage: str, ok: bool, failure_type: str | None = None,
@@ -217,7 +476,7 @@ def record(task: dict, *, stage: str, ok: bool, failure_type: str | None = None,
     if next_step is not None:
         task["next_step"] = next_step
     task["updated"] = _now()
-    _store(path).save(task)
+    _save(_store(path), task, "record")
     return task
 
 
@@ -233,7 +492,7 @@ def note(task_id: str, *, hypothesis: str | None = None, next_step: str | None =
     if next_step is not None:
         task["next_step"] = next_step
     task["updated"] = _now()
-    st.save(task)
+    _save(st, task, "note")
     return task
 
 
@@ -251,10 +510,11 @@ def resume(task_id: str, *, source: str | None = None, path: str | None = None) 
         raise KeyError("no such task: %s" % task_id)
     changed = False
     if source is not None:
+        old_sha256 = task.get("source_sha256")
         changed = _set_source(task, source)
-        if changed:
+        if changed or old_sha256 != task.get("source_sha256"):
             task["updated"] = _now()
-            st.save(task)
+            _save(st, task, "resume_source")
     done = set(task.get("completed_stages") or [])
     stale = set(task.get("stale_stages") or [])
     recheck = list(task.get("failed_stages") or [])
@@ -301,9 +561,13 @@ def summary_of(task: dict | None) -> dict | None:
 
 
 def clear(task_id: str | None = None, path: str | None = None) -> list:
-    """Delete one task (or all of them); returns what was removed."""
+    """Archive one task (or all of them); preserve the audit history."""
     st = _store(path)
     targets = [task_id] if task_id else st.ids()
+    if isinstance(st, WorkflowTaskStore):
+        return st.archive(targets)
+    if _legacy_source_imported(st.path):
+        raise RuntimeError("Task JSON was already imported and is now a read-only snapshot")
     gone = []
     for tid in targets:
         dest = st.file(tid)
@@ -315,13 +579,132 @@ def clear(task_id: str | None = None, path: str | None = None) -> list:
     return gone
 
 
+def migrate_json(path: str | None = None, snapshot_path: str | None = None) -> dict:
+    """Import legacy JSON into Workflow DB while retaining a verified snapshot.
+
+    Source files are read only. The import and its initial event rows commit in
+    one Workflow DB transaction; on failure the JSON source remains untouched
+    and the verified snapshot is retained for recovery/audit.
+    """
+    source = Path(path or default_dir()).expanduser().resolve()
+    source_key = str(source)
+    configured_source = Path(default_dir()).expanduser().resolve()
+    if source != configured_source:
+        raise ValueError("migration source must match configured MLOG_TASK_DIR (%s)" % configured_source)
+    from mlog_resource_scheduler import ResourceRequest, SCHEDULER
+    request = ResourceRequest(task_id="taskstate-json-import",
+                              principal=os.environ.get("MLOG_PRINCIPAL", "local"),
+                              resource_type="task_state", resource_id=source_key,
+                              operation="write", timeout=90, queue_limit=64)
+    with SCHEDULER.hold(request):
+        st = WorkflowTaskStore(initialize=True, allow_legacy=True)
+        with closing(st.db.connect(st.path, readonly=True, require_wal_mode=False)) as cx:
+            existing = cx.execute("SELECT snapshot_path,snapshot_sha256,task_count "
+                                  "FROM task_imports WHERE source_path=?",
+                                  (source_key,)).fetchone()
+        if existing:
+            return {"source_path": source_key, "snapshot_path": existing[0],
+                    "snapshot_sha256": existing[1], "task_count": int(existing[2]),
+                    "already_imported": True}
+
+        files = sorted(source.glob("*.json")) if source.is_dir() else []
+        snapshot = Path(snapshot_path).expanduser().resolve() if snapshot_path else None
+        if snapshot is None:
+            stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+            snapshot = source.parent / (source.name + ".snapshot-" + stamp + "-" + uuid.uuid4().hex[:8])
+        try:
+            snapshot.relative_to(source)
+        except ValueError:
+            pass
+        else:
+            raise ValueError("snapshot must be outside the legacy Task directory")
+        if snapshot.exists():
+            raise FileExistsError("snapshot target already exists: %s" % snapshot)
+        snapshot.parent.mkdir(parents=True, exist_ok=True)
+        stage_dir = Path(tempfile.mkdtemp(prefix=".%s.snapshot-" % source.name,
+                                          dir=str(snapshot.parent)))
+        entries = []
+        tasks = []
+        try:
+            for file_path in files:
+                raw = file_path.read_bytes()
+                task = json.loads(raw.decode("utf-8"))
+                if not isinstance(task, dict):
+                    raise ValueError("legacy task must be a JSON object: %s" % file_path.name)
+                task_id = file_path.stem
+                _validate_legacy_task(task, task_id, file_path.name)
+                digest = hashlib.sha256(raw).hexdigest()
+                snapshot_file = stage_dir / file_path.name
+                shutil.copy2(file_path, snapshot_file)
+                copied = snapshot_file.read_bytes()
+                current = file_path.read_bytes()
+                if hashlib.sha256(copied).hexdigest() != digest or hashlib.sha256(current).hexdigest() != digest:
+                    raise RuntimeError("legacy task changed while creating snapshot: %s" % file_path.name)
+                entries.append({"name": file_path.name, "sha256": digest, "size": len(raw)})
+                tasks.append((task_id, task))
+            latest_files = sorted(source.glob("*.json")) if source.is_dir() else []
+            if [p.name for p in latest_files] != [p.name for p in files]:
+                raise RuntimeError("legacy Task directory changed while creating snapshot")
+            for file_path, entry in zip(latest_files, entries):
+                if hashlib.sha256(file_path.read_bytes()).hexdigest() != entry["sha256"]:
+                    raise RuntimeError("legacy task changed while creating snapshot: %s" % file_path.name)
+            snapshot_digest = hashlib.sha256(json.dumps(
+                entries, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+            manifest = {"format": "mlog-task-snapshot/v1", "source_path": source_key,
+                        "snapshot_sha256": snapshot_digest, "task_count": len(entries),
+                        "files": entries, "read_only_by_application": True}
+            (stage_dir / "SNAPSHOT.json").write_text(
+                json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            os.replace(stage_dir, snapshot)
+        except BaseException:
+            shutil.rmtree(stage_dir, ignore_errors=True)
+            raise
+
+        with closing(st._connect()) as cx:
+            cx.execute("BEGIN IMMEDIATE")
+            try:
+                # Another importer may have completed while this process was
+                # preparing the snapshot. Do not import the same source twice.
+                prior = cx.execute("SELECT snapshot_path,snapshot_sha256,task_count "
+                                   "FROM task_imports WHERE source_path=?",
+                                   (source_key,)).fetchone()
+                if prior:
+                    cx.execute("ROLLBACK")
+                    return {"source_path": source_key, "snapshot_path": prior[0],
+                            "snapshot_sha256": prior[1], "task_count": int(prior[2]),
+                            "already_imported": True}
+                for task_id, task in tasks:
+                    prior_task = cx.execute("SELECT revision FROM tasks WHERE task_id=?",
+                                            (task_id,)).fetchone()
+                    if prior_task:
+                        raise TaskConflict(task_id, None, int(prior_task[0]))
+                    task["task_id"] = task_id
+                    task["revision"] = 1
+                    task.setdefault("source_sha256", None)
+                    st._insert(cx, task_id, task, 1, "legacy_import")
+                cx.execute("INSERT INTO task_imports(source_path,snapshot_path,snapshot_sha256,"
+                           "task_count,imported_at) VALUES(?,?,?,?,?)",
+                    (source_key, str(snapshot), snapshot_digest, len(tasks), _now()))
+                cx.execute("COMMIT")
+            except BaseException:
+                if cx.in_transaction:
+                    cx.execute("ROLLBACK")
+                raise
+        return {"source_path": source_key, "snapshot_path": str(snapshot),
+                "snapshot_sha256": snapshot_digest, "task_count": len(tasks),
+                "already_imported": False}
+
+
 def _guard_store(fn):
-    """Serialize only one short JSON read-modify-write section across processes."""
+    """Serialize one short Task mutation; DB revision CAS remains authoritative."""
     @functools.wraps(fn)
     def guarded(*args, **kwargs):
         from mlog_resource_scheduler import ResourceRequest, SCHEDULER
         bound = inspect.signature(fn).bind_partial(*args, **kwargs).arguments
         store = os.path.abspath(bound.get("path") or default_dir())
+        if _sqlite_selected(bound.get("path")):
+            import workflow_db as _db
+            store = str(_db.database_path())
         task = bound.get("task")
         task_id = (bound.get("task_id") or
                    (task.get("task_id") if isinstance(task, dict) else None) or
@@ -351,6 +734,7 @@ def _print(obj) -> None:
 
 
 def main(argv=None) -> int:
+    import argparse
     import sys
     args = list(sys.argv[1:] if argv is None else argv)
     cmd = args[0] if args else "list"
@@ -392,7 +776,16 @@ def main(argv=None) -> int:
         return 0
     if cmd == "selftest":
         return selftest()
-    print("usage: taskstate.py [list|show|resume|clear|selftest]", file=sys.stderr)
+    if cmd == "migrate-json":
+        parser = argparse.ArgumentParser(prog="taskstate.py migrate-json")
+        parser.add_argument("--from", dest="source", default=None,
+                            help="legacy JSON directory (default: MLOG_TASK_DIR/out/tasks)")
+        parser.add_argument("--snapshot", default=None,
+                            help="snapshot directory (default: adjacent timestamped directory)")
+        opts = parser.parse_args(rest)
+        _print(migrate_json(opts.source, opts.snapshot))
+        return 0
+    print("usage: taskstate.py [list|show|resume|clear|selftest|migrate-json]", file=sys.stderr)
     return 2
 
 

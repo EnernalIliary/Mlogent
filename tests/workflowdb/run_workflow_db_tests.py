@@ -31,16 +31,19 @@ class WorkflowDBTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def test_empty_database_initializes_without_business_tables(self):
+    def test_empty_database_initializes_current_workflow_schema(self):
         report = db.initialize(self.path)
         self.assertTrue(report["healthy"], report)
         summary = db.database_summary(self.path)
         schema = db.inspect_database(self.path)
-        self.assertEqual(summary["schema_version"], 1)
-        self.assertEqual(summary["migration_count"], 1)
-        self.assertEqual(summary["row_counts"]["schema_migrations"], 1)
+        self.assertEqual(summary["schema_version"], max(m.version for m in db.MIGRATIONS))
+        self.assertEqual(summary["migration_count"], len(db.MIGRATIONS))
+        self.assertEqual(summary["row_counts"]["schema_migrations"], len(db.MIGRATIONS))
         self.assertEqual(summary["row_counts"]["workflow_meta"], 3)
-        self.assertFalse({"jobs", "tasks", "chats", "artifacts"} & set(schema["tables"]))
+        self.assertTrue({"tasks", "task_events", "task_imports"} <= set(schema["tables"]))
+        self.assertFalse({"jobs", "chats", "artifacts"} & set(schema["tables"]))
+        self.assertEqual(summary["row_counts"]["tasks"], 0)
+        self.assertEqual(summary["row_counts"]["task_events"], 0)
 
     def test_repeating_migrations_is_idempotent(self):
         first = db.initialize(self.path)
@@ -74,9 +77,9 @@ class WorkflowDBTests(unittest.TestCase):
         self.assertEqual(first.returncode, 0, err1 or out1)
         self.assertEqual(second.returncode, 0, err2 or out2)
         summary = db.database_summary(self.path)
-        self.assertEqual(summary["schema_version"], 1)
-        self.assertEqual(summary["migration_count"], 1)
-        self.assertEqual(summary["row_counts"]["schema_migrations"], 1)
+        self.assertEqual(summary["schema_version"], max(m.version for m in db.MIGRATIONS))
+        self.assertEqual(summary["migration_count"], len(db.MIGRATIONS))
+        self.assertEqual(summary["row_counts"]["schema_migrations"], len(db.MIGRATIONS))
 
     def test_foreign_key_constraint_is_enabled_and_enforced(self):
         db.initialize(self.path)
@@ -107,7 +110,7 @@ class WorkflowDBTests(unittest.TestCase):
         before = self.path.stat().st_mtime_ns
         info = db.inspect_database(self.path)
         self.assertEqual(info["journal_mode"], "wal")
-        self.assertEqual(info["migration_version"], 1)
+        self.assertEqual(info["migration_version"], max(m.version for m in db.MIGRATIONS))
         self.assertIn("schema_migrations", info["tables"])
         self.assertEqual(self.path.stat().st_mtime_ns, before)
 

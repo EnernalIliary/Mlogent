@@ -181,6 +181,9 @@ def build_steps(full: bool, only: str | None) -> list[tuple[str, list[str] | Non
         # stage that failed; the record is written before it is reported, and a
         # changed source demotes old progress.  Plain files, so it runs everywhere.
         ("taskstate", ["tests/taskstate/run_taskstate_tests.py"], ""),
+        # Workflow DB CAS and explicit JSON snapshot import are separate from
+        # the legacy file contract above; all state is isolated per test.
+        ("taskstate-db", ["tests/taskstate/run_taskstate_db_tests.py"], ""),
         # Workflow DB bootstrap, migration checksums, WAL/foreign-key policy,
         # backup/restore and path health all run against temporary databases.
         ("workflowdb", ["tests/workflowdb/run_workflow_db_tests.py"], ""),
