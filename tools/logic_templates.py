@@ -115,6 +115,10 @@ def _t_memory_table(params):
              'read out %s %d' % (cell, idx),
              'print out',
              'printflush message1',
+             # This reachable unconditional jump provides the safe provenance
+             # slot while preserving the one-shot behavior through the end label.
+             'jump done always 0',
+             'done:',
              'end']
     return lines, [cell]
 
