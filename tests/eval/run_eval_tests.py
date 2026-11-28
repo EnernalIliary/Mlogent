@@ -62,8 +62,16 @@ def test_vocabulary() -> None:
             ok(False, "rejects failure_type=%r" % (bad[0] if bad else None,))
 
     ok(E.classify(TimeoutError("slow")) == "timeout", "timeout classifies")
-    ok(E.classify(FileNotFoundError("x")) == "unsupported_environment",
-       "missing file classifies as environment")
+    ok(E.classify(FileNotFoundError("input.mlog")) == "invalid_input",
+       "missing input file classifies as invalid input")
+    ok(E.classify(FileNotFoundError("Mindustry server jar missing")) == "unsupported_environment",
+       "missing runtime jar classifies as environment")
+    ok(E.classify(PermissionError("permission denied")) == "permission_denied",
+       "permission failure has its own category")
+    ok(E.classify(ValueError("bad parameter")) == "invalid_input",
+       "invalid parameter classifies as invalid input")
+    ok(E.classify(RuntimeError("engine crashed"), stage="simulation") == "simulation_error",
+       "simulator infrastructure failure is identified by stage")
     ok(E.classify(RuntimeError("jre21 missing")) == "unsupported_environment",
        "message-based environment detection")
     ok(E.classify(RuntimeError("boom")) == "runtime_error", "generic runtime error")

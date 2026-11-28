@@ -49,12 +49,15 @@ SCHEMA = "mlog-eval/v1"
 #: Closed failure vocabulary (实施记录 §4 P2).  Adding a value here is a public
 #: change: callers switch on these strings.
 FAILURE_TYPES = (
+    "invalid_input",              # malformed source, parameters, or user files
+    "permission_denied",          # access denied by filesystem or runtime
     "compilation_error",          # the source does not compile (mindcode/asm)
     "static_analysis_error",      # it compiles, mlogcheck rejects it
     "runtime_error",              # the executor threw / the program died
     "assertion_failed",           # it ran, the expected value did not appear
     "timeout",                    # it did not finish inside the budget
     "unsupported_environment",    # no JVM/jar/feature here -- do not retry
+    "simulation_error",           # simulator infrastructure failed outside the program
     "simulation_real_difference", # mlogsim and the game disagree
 )
 
@@ -70,6 +73,8 @@ SUCCESS_LEVELS = ("execution", "static", "simulation", "real_runtime")
 #: What to do next, per failure type.  Short on purpose: this is what a model
 #: reads before its next tool call, not documentation.
 NEXT_STEPS = {
+    "invalid_input": "Check the source, file path, and parameter formats, then retry with corrected input.",
+    "permission_denied": "Check the file and directory permissions for the account running Mlogent.",
     "compilation_error": "Fix the reported source lines, then compile again.",
     "static_analysis_error": "Read the findings; rerun `python tools/mlog.py check FILE --cost` for the loop report.",
     "runtime_error": "Rerun with `python tools/mlogsim.py FILE --ticks 60 --update none --itrace out/_trace.txt` to see the failing step.",
@@ -77,6 +82,7 @@ NEXT_STEPS = {
     "timeout": "Lower --ticks/--steps or raise limits.timeout_s; an infinite loop also shows up here.",
     "unsupported_environment": "Run `python tools/mlog_doctor` (or `python tools/mlog_mcp.py` doctor) and fix the missing JVM/jar; do not retry blindly.",
     "simulation_real_difference": "Diff the two runs; the world server is the tie-breaker for anything engine-version dependent.",
+    "simulation_error": "Inspect the simulator diagnostics and runtime setup, then rerun the same input to confirm reproducibility.",
 }
 
 _STAGE_ORDER = ("compilation", "static", "simulation", "assertion", "scenario")
@@ -144,24 +150,26 @@ def result(*, ok: bool, stage: str, failure_type: str | None = None,
     return _trim(env, level)
 
 
-def classify(exc: BaseException) -> str:
+def classify(exc: BaseException, *, stage: str | None = None) -> str:
     """Map an exception to the failure vocabulary.
 
-    Deliberately coarse: the point is the *repair move*, not the exception
-    class.  Anything that means "this machine cannot run it" is
-    unsupported_environment; everything else that blew up during execution is a
-    runtime_error.
+    Classification uses the failure stage as well as exception details so a
+    missing user file is distinct from a missing runtime executable.
     """
     name = type(exc).__name__
     text = str(exc).lower()
     if name in ("TimeoutExpired", "TimeoutError") or "timed out" in text:
         return "timeout"
-    if name in ("FileNotFoundError", "PermissionError"):
-        return "unsupported_environment"
+    if isinstance(exc, PermissionError) or "permission denied" in text or "access is denied" in text:
+        return "permission_denied"
+    if isinstance(exc, (ValueError, SyntaxError)) or name in ("JSONDecodeError", "ArgumentError"):
+        return "invalid_input" if not isinstance(exc, SyntaxError) else "compilation_error"
     if "no java" in text or "no jre" in text or "jre21" in text or "server jar" in text:
         return "unsupported_environment"
-    if isinstance(exc, SyntaxError):
-        return "compilation_error"
+    if isinstance(exc, FileNotFoundError):
+        return "unsupported_environment" if any(word in text for word in ("java", "jar", "jre")) else "invalid_input"
+    if stage == "simulation":
+        return "simulation_error"
     return "runtime_error"
 
 
@@ -293,7 +301,7 @@ def evaluate(*, mlog: str | None = None, static: bool = True,
             lv["static"] = False
             diagnostics.append({"kind": "static", "message": "%s: %s"
                                 % (type(exc).__name__, exc)})
-            return done(False, "static", classify(exc), "static analysis crashed")
+            return done(False, "static", classify(exc, stage="static"), "static analysis crashed")
         diagnostics.extend(findings)
         errors = [f for f in findings if f["sev"] in ("ERR", "SUSPECT")]
         artifacts["finding_counts"] = {
@@ -313,7 +321,7 @@ def evaluate(*, mlog: str | None = None, static: bool = True,
             lv["execution"] = False
             diagnostics.append({"kind": "sim", "message": "%s: %s"
                                 % (type(exc).__name__, exc)})
-            return done(False, "simulation", classify(exc), "simulation failed")
+            return done(False, "simulation", classify(exc, stage="simulation"), "simulation failed")
 
     if sim is not None:
         artifacts["sim"] = {k: sim.get(k) for k in ("vars", "counter", "text")
