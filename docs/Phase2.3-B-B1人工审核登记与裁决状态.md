@@ -1,0 +1,162 @@
+# Phase 2.3-B / B1 人工审核登记与裁决状态
+
+## 统计口径
+
+本登记以活动知识语料规则筛选出的 59 条候选题为范围。早期的 74 条是扫描整个 `knowledge/` 目录得到的候选数，其中包含 `knowledge/_report/` 生成报告；它不是当前活动语料复核队列。工作区现有文档没有 74 条逐题审核账本，因此不能把 59 条登记结果表述成 74 条全部完成标注。
+
+本轮将对话中可对应到题号的人工反馈写入 `tests/kbruntime/knowledge_quality_review_ledger.jsonl`。账本区分 `knowledge_answerability`（活动知识是否足以回答）与 `system_answerability`（整体工具链能否回答）；源码/模拟路线不能替代 Knowledge 证据。B1 采用单审核者证据裁决，结果按单人裁决报告，不计算双人一致率或 Cohen's Kappa。`reviewer-01` 是项目内稳定的匿名审核者标识，不代表可识别的个人身份。历史记录没有保存逐题审核时间，Manifest 将其列为冻结阻塞项；以后新增/重审记录须写入实际审核时间与数据版本。当前 59 条中有 30 条 Knowledge 主标注，System 标签仍全部未评。
+
+## 当前审核处置分布
+
+| 审核处置 | 数量 | 含义 |
+| --- | ---: | --- |
+| 候选答案已确认 | 20 | 用户确认候选答案；仍需把知识库证据锚点核实后才能标 `answerable` |
+| 候选答案已确认但需改写 | 1 | BENCH.0020 答案为 8，但程序持续循环，题面“执行完毕”不准确 |
+| 原版语境确认 | 1 | BENCH.0210 在原版语境下确认；地图 DP 实际值仍需环境上下文 |
+| 重复或主题重叠 | 7 | 用户指出重复或题目高度重叠；需确认保留成同组对照题还是去重 |
+| 需源码/运行/上下文核验 | 24 | 包括用户要求查源码、执行验证、限定版本/环境、修订题面或补充专项 bench |
+| 尚无可对应的明确反馈 | 6 | 当前对话记录未提供这些题的明确处置意见 |
+| **合计** | **59** |  |
+
+因此，当前可报告的是 53 条已有明确人工处置意见；6 条原始审核反馈缺失，已另做新一轮证据审核并保留该来源说明，没有推测历史意见。59 条中目前有 30 条 Knowledge 主标注：`answerable` 17、`unsupported` 10、`ambiguous` 3；29 条仍未标注。所有 59 条的 System 标签均未评定。候选答案经用户认可，不代表知识库证据已经充分；重复题也不应算作负样本。
+
+按候选 split 统计当前已有标签：Calibration 14 条（`answerable` 7、`unsupported` 4、`ambiguous` 3）；Validation 16 条（`answerable` 10、`unsupported` 6、`ambiguous` 0）。目前两边都未达 100 条，Validation 也没有 `ambiguous` 样本。`out_of_scope` 单独统计，当前为 0；不与 `unsupported` 合并。Manifest 每个 split 要求总量至少 100、以上三类各至少 20，且任何单一标签占比不超过 80%。
+
+当前 Manifest 冻结阻塞项还包括：300 条候选尚未裁决；BENCH.0218 的源码引用指向工作树中不存在的 `Mindustry-Source/core/src/mindustry/world/consumers/` 路径；30 条已标注记录的 Knowledge 证据版本/环境尚未完成显式核验；59 条历史记录没有逐题审核时间，已如实标为缺失。Manifest 不会因审核规范已经调整就把这些数据状态报成已冻结。
+
+## 三个队列的当前进度
+
+| 工作队列 | 数量 | 当前进度 |
+| --- | ---: | --- |
+| 答案候选核验 | 22 | 12 条已定位活动知识库证据锚点但待确认适用范围；9 条目前只有源码锚点、活动知识库中尚未找到具体支持段落；1 条仅有部分上下文，需核实 `sync` 的适用范围 |
+| 事实去重裁决 | 7 | 已登记 canonical / 重复关系或对照关系；均未赋最终标签 |
+| 待查证与待处理 | 30 | 24 条查证项和 6 条无明确意见项；保持待裁决 |
+
+答案核验的 12 条知识库锚点是“候选支持”，不等于已充分。源码版本、知识条目所依据的版本以及 DP 环境适用性仍需逐条确认。9 条 source-only 题也不能因为原始源码可查就当成活动知识库已覆盖。
+
+## 重叠题关系
+
+以下 5 组是同一事实的重复问法：
+
+- BENCH.0176 → BENCH.0001：`LExecutor.maxInstructions`。
+- BENCH.0178 → BENCH.0003：`maxInstructionScale`。
+- BENCH.0179 → BENCH.0004：`maxInstructionsPerTick`。
+- BENCH.0180 → BENCH.0103：`maxTextBuffer`。
+- BENCH.0255 → BENCH.0210：conduit 的 `liquidCapacity`。
+
+以下 2 组是主题重叠但应保留为对照题：
+
+- BENCH.0025 / BENCH.0027：特殊可写内建变量与只读内建变量的互补问法，放在同一事实组。
+- BENCH.0253 / BENCH.0257：Liquid 类默认 `heatCapacity=0.5` 与 water 覆写为 `0.4`，是默认值和实例值对照，不应误合并。
+
+上述事实组均检查了候选 split；目前 canonical 关系没有跨 calibration/validation。最终冻结前仍需基于事实语义复查完整 300 题，不能只依赖 source-set 分组。
+
+## 本轮 22 条证据复核
+
+### 12 条活动知识库候选
+
+逐条检查了锚点内容、文档版本和原版/DP 适用范围。12 条的既有证据锚点均能支持其限定条件内的候选事实；已记录是否属于基类默认值、原版实例值或静态指令语义。DP 可覆盖的方块/液体值均限制在 Vanilla 基线，不外推为地图实际值。本轮只完成环境范围裁决，没有给这 12 条候选分配 Knowledge 标签。
+
+需要保留的限定条件：
+
+- `BENCH.0003`、`BENCH.0076`、`BENCH.0210`、`BENCH.0269`、`BENCH.0275` 涉及方块/内容实例数据；答案只在原版对应版本基线成立。DP 内容包可能覆写实例数据，不能回答任意 DP 地图的实际值。
+- `BENCH.0007` 的 `1/60 秒`是 Mlog 内部时间换算；现实每秒 tick 数会受服务器 tick rate 和卡顿影响，建议把题目限定为引擎换算或 `Time.delta=1`。
+- `BENCH.0011`、`BENCH.0029` 的 `setrate` 语义有证据，但只有 privileged 处理器实际生效，数值上限取决于处理器与环境。
+- `BENCH.0269` 的 v159.3 源码派生表与 v160.7 活动数据都给出 conveyor/router/sorter 的 `distribution`；已经比对这三个值一致。
+- `BENCH.0275` 的最高值限定为当前 11 种原版液体；DP 新增或修改液体后不能外推为该地图的全局最高值。
+
+其余静态语义题（程序长度、`@counter`、`@links`、`getlink` 索引）不依赖地图内容包；证据仍限定对应原版源码/知识版本。
+
+### 9 条源码/运行证据
+
+源码树 `Mindustry-Source` 的 `git describe` 为 `v159.3`；本轮没有改动源码树。逐条核对了完整源码锚点，并将“源码已证实”与“活动知识库有无覆盖”分开：
+
+| 题目 | 源码/运行结论 | 知识库状态与题面处理 |
+| --- | --- | --- |
+| BENCH.0020 | Mlogsim v160.7 执行 20 条指令后 `x=8`、`@counter=4`；轨迹显示多次循环，`print x` 每轮看到 8，程序不会自行停止 | 运行证据记录在账本；建议问“每轮 print 的值及程序是否停止”，不要问最终输出 |
+| BENCH.0079 | v159.3 `ReadStatement.target` 初始为 `cell1` | 这是编辑器字段初始值，不是运行时默认链接；需在题面明确“编辑器新建语句” |
+| BENCH.0106 | v159.3 `PrintFlushStatement.target` 初始为 `message1` | 同为编辑器初始字段，不是省略参数后的运行时目标 |
+| BENCH.0107 | v159.3 `DrawFlushStatement.target` 初始为 `display1` | 同上 |
+| BENCH.0132 | v159.3 `SpawnUnitStatement.type` 初始为 `@dagger` | 编辑器初始字段；spawn 的 Mlog 参数本身需要显式给出 |
+| BENCH.0133 | v159.3 `SpawnUnitStatement.team` 初始为 `@sharded` | 编辑器初始字段；spawn 的 Mlog 参数本身需要显式给出 |
+| BENCH.0206 | 完整 `Category` 枚举含 10 项，不含 `weapon` | `block_attrs.json` 的部分属性表不能单独证明枚举全集；题目改为明确询问该枚举 |
+| BENCH.0277 | v159.3 `BulletType` 基类 `damage=1f` | 具体子弹子类可能覆写；题面限定“基类字段初始值” |
+| BENCH.0278 | v159.3 `BulletType` 基类 `speed=1f` | 具体子弹子类可能覆写；题面限定“基类字段初始值” |
+
+除 BENCH.0020 的运行轨迹外，这 8 条目前是源码证据，当前活动知识库没有找到足以直接回答的专门段落。它们不能因为源码存在就标成知识库 `answerable`。
+
+### `sync` 范围
+
+`BENCH.0100` 已查到 v159.3 源码：`sync` 是 privileged 语句；`SyncI` 将所选变量按约 20 Hz 同步到网络客户端；原版 world processor 具有 privileged 权限。它不是让多个处理器同 tick 锁步执行的 barrier。知识库目前只提到 `sync/flag` 握手，不能独立支持更细的语义。账本保留 `original_query` 并另列 `revised_query`，不覆盖原问题；两者仍待独立证据裁决。
+
+### 16 条源码题的 Knowledge Answerability 裁决与复核
+
+已先核对 v159.3 源码以确定题目事实，再逐条检查活动 Knowledge 语料的直接证据，并对 `out/_kb/kb.sqlite3` 执行 Knowledge scope hybrid Top-3 查询。按本轮裁定，源码是这些题目的事实金标；账本为 16 条记录了 `source_truth_review`，固定源码版本为 v159.3、commit `58118440b981e4f96f75491ba776ca19e6c7ff18`，并分别记录正确值与原基准答案是否匹配。源码金标不替代 Knowledge 标签：Knowledge 标签仍为 10 条 `answerable`、6 条 `unsupported`。其中 16 条曾做同一审核者的第二轮检查；现行制度不要求另一位审核者复核，记录已标为 `not_applicable_single_reviewer_policy`。`system_answerability` 尚未评估。
+
+| 题目 | Knowledge 标签 | 语料依据或缺口 |
+| --- | --- | --- |
+| BENCH.0053 | `answerable` | M03 第 31–44 行直接列出 ConditionOp 八项 |
+| BENCH.0086 | `unsupported` | M06 列出 control 可用操作，但没有说明编辑器字段初始值 |
+| BENCH.0102 | `unsupported` | 有 displaySize/绘图资料，无 maxSides=25 的直接答案 |
+| BENCH.0103 | `answerable` | M05 第 75 行、E03 第 102 行均明确给出 400 |
+| BENCH.0104 | `unsupported` | M08 明确标记 maxGraphicsBuffer 精确值尚未核验 |
+| BENCH.0105 | `unsupported` | 有显示缓冲的一般资料，无 maxDisplayBuffer=1024 的直接证据 |
+| BENCH.0227 | `unsupported` | W05 的 explosionRadius=19 属于 NuclearReactor，不能代替 PowerGenerator |
+| BENCH.0250 | `unsupported` | 当前 Runtime 查询未给出正确值；冻结题库另有错误记录，见下节 |
+| BENCH.0252 | `answerable` | W04 第 210 行列出 Liquid 基类 temperature=0.5 |
+| BENCH.0254 | `answerable` | W04 第 210 行列出 Liquid 基类 viscosity=0.5 |
+| BENCH.0261 | `answerable` | W04 第 160 行原版液体表列出 neoplasm flammability=0 |
+| BENCH.0276 | `answerable` | C03 第 83、110 行列出 BulletType 基类 lifetime=40 tick |
+| BENCH.0280 | `answerable` | C01 第 60、92 行列出 minArmorDamage=0.1 |
+| BENCH.0286 | `answerable` | C04 第 114 行列出 v160.7 基类 effectChance=0.15 |
+| BENCH.0290 | `answerable` | U01 第 120 行列出 UnitType 基类 rotateSpeed=5f |
+| BENCH.0293 | `answerable` | CAMP.SPAWN.001 第 83 行列出 waveVersion=7；本轮用当前索引和原问题重跑，排名第 2 命中该段 |
+
+在这 16 条中，`Evidence Exists@Corpus=10/16`，对当前索引运行完全相同的 Knowledge hybrid Top-3 后，直接证据 `Evidence Retrieved@3=8/16`。其中 BENCH.0252、BENCH.0254 的文档中存在可回答的类默认值，但 Top-3 没取回直接说明类默认值的片段；检索到水的具体值或相邻液体资料不足以替代该证据。上一轮记录 BENCH.0293 未命中，但本轮按当前索引、原题重跑命中第 2 位，因此旧观察未复现。`Answer Correctness` 尚未测量：本轮没有对一组模型生成答案进行盲评。`unsupported` 表示定向检查后活动语料没有充分正确证据，不表示源码事实不存在。
+
+16 条基准答案中，15 条与该源码版本相符，BENCH.0250 与源码冲突：正确字段值为 `explosionShake=0f`，`explosionShakeDuration=6f`。冻结的 `questions.jsonl` 与原始答案保持不变；该来源冲突只记在裁决账本，后续若修订基准应发布新版本。源码结论限定 v159.3 Vanilla 基线，不外推到 DP 地图。知识证据与源码版本不同时仍需单独核验，例如 BENCH.0286 的活动知识证据标为 v160.7，而源码金标是 v159.3。
+
+### 其余 8 条待查证与 6 条历史意见缺失
+
+8 条待查证已完成当前证据处置：BENCH.0004、.0060、.0078、.0202、.0262 为 Knowledge `answerable`；.0066 和原问题范围不清，标为 `ambiguous` 并保留修订题面；.0095、.0162 为 Knowledge `unsupported`。BENCH.0162 的 `BlockFlag` 枚举虽存在于 `knowledge/06-mlog/enums.json`，但该文件不在当前 Runtime 索引内，故只能由 Repository 路线回答。
+
+6 条未找到历史审核意见的记录已按当前证据重新审核，且未冒充为找回的用户反馈：BENCH.0253、.0281 为 `answerable`；.0055、.0187 为 `ambiguous`；.0181、.0192 为 `unsupported`。BENCH.0055 的冻结题库答案“恒为 false”与 `ConditionOp.test` 的源码特殊分支冲突；BENCH.0181 与 BENCH.0104 已确认是同一 maxGraphicsBuffer 事实组，均在 validation split。
+
+### BENCH.0250 知识冲突记录
+
+冻结题库 `knowledge/08-evidence/bench/questions.jsonl:250` 原记录问 `explosionShake`，答案为 `6`，解释声称 `explosionShake = explosionShakeDuration = 6`。生成器 `_gen_d2c.py:55-56` 有相同错误。v159.3 源码 `PowerGenerator.java:40` 定义 `explosionShake=0f`、`explosionShakeDuration=6f`；`PowerGenerator.java:138-139` 将两个字段分别传给震屏效果。错误来源是生成器把 duration 字段误当成 shake 字段。
+
+对 `out/_kb/kb.sqlite3` 的 Knowledge hybrid 查询只返回 W03-power 功率单位换算和 CHEAT 通用误解等结果，没有给出正确字段值，也没有返回题库 JSONL 的错误行。题库 README §11 明确规定主 `questions.jsonl` 冻结，因此本轮不就地改写它；原始记录、源码定义、错误来源和 Runtime 结果已完整保存在审核账本中。当前 Knowledge 标签是 `unsupported`，事件 `evidence_status` 为 `conflicting`。若修正主基准，应创建版本化数据集并重算基线。
+
+BENCH.0290 的源码范围原先指向 `speed` 字段，已更正为 `UnitType.java:62` 的 `rotateSpeed=5f`。每条审计依据、Runtime Top hits 和理由见 JSONL 账本。
+
+## 待处理 30 条细分
+
+原 24 条待查证队列中的 16 条源码题已完成 Knowledge Answerability 主标注，另有 8 条完成当前证据处置；6 条历史意见缺失记录也已完成新一轮证据复核，但没有推测或伪称找回历史意见。依单审核者制度，独立第二审核不适用。已标注题的 System 维度仍未评定。详细题号和理由在 JSONL 账本的 `follow_up_category` 与 `review_note` 字段中。
+
+## Answerability 维度边界
+
+- `knowledge_answerability`：只问当前活动知识语料是否提供了足够、适用的证据。
+- `system_answerability`：在题目给定版本与环境条件下，整个 Mlogent 是否可经 Knowledge、Repository 或 Simulation 路线得到有依据的结果。
+- `system_evidence_routes`：记录可用或已验证的工具证据路线，不是系统答案标签。
+
+例如源码已经证明、模拟也在特定环境验证，但活动知识库未收录时，Knowledge 仍可为证据不足；三者结论可以并存。当前 pilot 的 26 条 `answerable` 只属于 Knowledge 维度的既有 pilot 标注，`system_answerability` 仍为空，不足以作为正式 calibration/validation 集。
+
+## 需要裁决的事项
+
+- BENCH.0066 必须拆清 UI 符号 `not` 与 Mlog token `notEqual`；相关题按同一事实主题分组。
+- `@ipt`、方块属性等运行时值要区分 `vanilla_source`、`dp_runtime` 与 `unknown_runtime`。原版源码不证明 DP 地图实际值。
+- MemoryBlock 类默认容量不能代替具体内存方块容量；可写对象需要覆盖性测试，而非只凭单个实现推断。
+- 液体属性需区分 Liquid 类默认值与具体液体覆盖值。
+- 标记重复/主题重叠的题目需进行事实主题聚类，不能分到不同 Calibration/Validation split。
+- 对来源冲突、版本差异和环境缺失的题目，完成证据检查前不得分配可回答性标签。
+
+## 后续登记流程
+
+1. 在审核账本登记人工处置及原话依据，不直接改写答案标签。
+2. 核验活动知识语料中的具体证据范围、版本和环境适用性。
+3. 由主标注者写入答案标签、证据或证据缺口及理由。
+4. 自动验证标签、证据引用、版本/环境和冲突字段；人工裁决疑难证据，并在报告中注明单审核者限制。
+5. 解决事实主题分组、重复题与 canonical 关系的跨 split 检查后，冻结最终数据集版本、样本摘要和 Manifest。
+
+本阶段不调整 MCP 默认行为，不进行阈值校准。

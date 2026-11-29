@@ -1,0 +1,81 @@
+"""Targeted checks for B1 single-reviewer and class-distribution gates."""
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests" / "kbruntime"))
+
+from analyze_quality_thresholds import analyze
+from build_quality_manifest import build
+
+
+def sample(label: str, value: float) -> dict:
+    return {
+        "knowledge_answerability": label,
+        "split": "calibration",
+        "signals": {
+            "top1_raw_score": value,
+            "score_margin": value,
+            "top1_cosine": value,
+            "top2_cosine": value,
+            "candidate_term_coverage": value,
+        },
+    }
+
+
+class QualityGateTests(unittest.TestCase):
+    def test_threshold_scan_keeps_ambiguous_and_out_of_scope_separate(self):
+        samples = ([sample("answerable", 0.9) for _ in range(20)] +
+                   [sample("unsupported", 0.2) for _ in range(20)] +
+                   [sample("ambiguous", 0.5) for _ in range(20)] +
+                   [sample("out_of_scope", 0.1) for _ in range(20)])
+        result = analyze({"details": {"hybrid": samples}}, mode="hybrid",
+                         manifest={"dataset_version": "test", "manifest_frozen": True,
+                                   "threshold_calibration_permitted": True})
+
+        self.assertEqual(result["status"], "scanned_no_policy_selected")
+        self.assertEqual(result["unsupported"], 20)
+        self.assertEqual(result["ambiguous_excluded"], 20)
+        self.assertEqual(result["out_of_scope_excluded"], 20)
+        self.assertIn("ambiguous and out_of_scope remain separate", result["evaluation_scope"])
+
+    def test_threshold_scan_requires_ambiguous_minimum_without_merging_it(self):
+        samples = ([sample("answerable", 0.9) for _ in range(20)] +
+                   [sample("unsupported", 0.2) for _ in range(20)] +
+                   [sample("ambiguous", 0.5) for _ in range(19)])
+        result = analyze({"details": {"hybrid": samples}}, mode="hybrid",
+                         manifest={"dataset_version": "test", "manifest_frozen": True,
+                                   "threshold_calibration_permitted": True})
+
+        self.assertEqual(result["status"], "insufficient_labels")
+        self.assertEqual(result["ambiguous_excluded"], 19)
+        self.assertEqual(result["unsupported"], 20)
+
+    def test_threshold_scan_is_blocked_by_current_manifest(self):
+        result = analyze({"details": {"hybrid": []}}, mode="hybrid", manifest=build())
+        self.assertEqual(result["status"], "calibration_not_permitted")
+        self.assertFalse(result["manifest_frozen"])
+
+    def test_manifest_blocks_freeze_until_samples_and_evidence_are_complete(self):
+        result = build()
+
+        self.assertFalse(result["manifest_frozen"])
+        self.assertFalse(result["target_split_sizes_met"])
+        self.assertEqual(result["review_governance"]["inter_rater_reliability"], "not_applicable")
+        self.assertEqual(result["curator_review_split_label_counts"]["calibration"], {
+            "ambiguous": 3, "answerable": 7, "unsupported": 4,
+        })
+        self.assertIn("ambiguous", result["split_quality_requirements"]["minimum_per_label"])
+        self.assertTrue(any("timestamps" in blocker for blocker in result["manifest_freeze_blockers"]))
+        self.assertEqual(result["unreviewed_candidate_count"], 241)
+
+    def test_manifest_freeze_flag_refuses_incomplete_dataset(self):
+        with self.assertRaisesRegex(ValueError, "cannot freeze knowledge-quality dataset"):
+            build(freeze=True)
+
+
+if __name__ == "__main__":
+    unittest.main()
