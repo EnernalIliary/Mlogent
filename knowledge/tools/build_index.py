@@ -64,7 +64,9 @@ def scan_articles(root: Path):
         if not dd.is_dir():
             continue
         for p in sorted(dd.rglob("*.md")):
-            if not p.is_file() or p.name.startswith("_") or p.name.lower() == "readme.md":
+            rel_parts = p.relative_to(root).parts
+            if (not p.is_file() or p.name.lower() == "readme.md"
+                    or any(part.startswith("_") or part == "__pycache__" for part in rel_parts)):
                 continue
             text = p.read_text(encoding="utf-8-sig", errors="replace")
             meta, body, _ = parse_frontmatter(text)
@@ -120,7 +122,9 @@ def scan_evidence(root: Path):
     if not ed.is_dir():
         return out
     for p in sorted(ed.rglob("*")):
-        if not p.is_file():
+        rel_parts = p.relative_to(ed).parts
+        if (not p.is_file()
+                or any(part.startswith("_") or part == "__pycache__" for part in rel_parts)):
             continue
         kind = p.relative_to(ed).parts[0] if len(p.relative_to(ed).parts) > 1 else "top"
         e = {"path": "knowledge/08-evidence/" + _rel(ed, p), "kind": kind,

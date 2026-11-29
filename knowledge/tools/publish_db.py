@@ -1,36 +1,119 @@
 #!/usr/bin/env python3
-"""publish_db.py - 把构建好的 kb.sqlite3 用 sqlite backup API 写入正式落点（不 unlink，兼容 MCP 正持有句柄）。
+"""Validate and publish a staged Knowledge DB while retaining a rollback copy.
 
-用法:
-    python publish_db.py <src.sqlite3> <dst.sqlite3>
-
-为什么不用复制/替换: 正式库 out/_kb/kb.sqlite3 被 MCP 服务进程持有，
-Windows 下 DB_PATH.unlink() 会 PermissionError [WinError 5]；
-sqlite3 的 backup() 直接在目标文件内部重写页面，读方无需关闭。
+The active target is updated through SQLite's Backup API so readers holding a
+connection do not require unlink/rename. A validated copy of the current target
+is retained beside it before publication begins.
 """
+from __future__ import annotations
+
+import datetime as dt
+import os
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 
-def main(argv):
-    if len(argv) != 3:
-        print("用法: publish_db.py <src.sqlite3> <dst.sqlite3>", file=sys.stderr)
-        return 2
-    src, dst = Path(argv[1]), Path(argv[2])
-    if not src.is_file():
-        print("源库不存在: " + str(src), file=sys.stderr)
-        return 2
+def _connect(path: Path, *, readonly: bool = False):
+    if readonly:
+        return sqlite3.connect(f"file:{path.resolve().as_posix()}?mode=ro", uri=True)
+    return sqlite3.connect(str(path))
+
+
+def validate(path: Path, *, require_runtime_schema: bool = True) -> dict:
+    if not path.is_file():
+        raise ValueError(f"database does not exist: {path}")
+    with closing(_connect(path, readonly=True)) as cx:
+        tables = {row[0] for row in cx.execute("select name from sqlite_master where type='table'")}
+        if not {"chunks", "fts"} <= tables:
+            raise ValueError("database is missing chunks or FTS table")
+        check = cx.execute("PRAGMA integrity_check").fetchone()[0]
+        if check != "ok":
+            raise ValueError(f"SQLite integrity_check failed: {check}")
+        chunks = cx.execute("select count(*) from chunks").fetchone()[0]
+        fts = cx.execute("select count(*) from fts").fetchone()[0]
+        if chunks != fts:
+            raise ValueError(f"FTS row count differs from chunks: {fts} != {chunks}")
+        columns = {row[1] for row in cx.execute("pragma table_info(chunks)")}
+        if require_runtime_schema:
+            if not {"meta_json", "content_hash"} <= columns or "index_meta" not in tables:
+                raise ValueError("staged database is missing Knowledge Runtime metadata schema")
+            meta = dict(cx.execute("select key,value from index_meta"))
+            for key in ("schema_version", "chunker_version", "embedding_model",
+                        "corpus_manifest_sha256", "source_revision", "source_worktree_dirty"):
+                if not meta.get(key):
+                    raise ValueError(f"index provenance is missing {key}")
+            if meta["source_worktree_dirty"] != "0":
+                raise ValueError("refusing to publish an index built from a dirty source worktree")
+            code = cx.execute("select count(*) from chunks where kind='code'").fetchone()[0]
+            if code:
+                raise ValueError(f"knowledge index contains {code} repository-code chunks")
+        else:
+            meta = {}
+    return {"chunks": chunks, "fts": fts, "schema_version": meta.get("schema_version", "legacy")}
+
+
+def _backup(src: Path, dst: Path) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(str(src)) as s, sqlite3.connect(str(dst)) as d:
-        s.backup(d)
-        d.commit()
-        n_src = s.execute("select count(*) from chunks").fetchone()[0]
-        n_dst = d.execute("select count(*) from chunks").fetchone()[0]
-        fts = d.execute("select count(*) from fts").fetchone()[0]
-    print("published %s -> %s  chunks src=%d dst=%d fts=%d" % (src.name, dst, n_src, n_dst, fts))
-    return 0 if n_src == n_dst else 1
+    with closing(_connect(src, readonly=True)) as source, closing(_connect(dst)) as target:
+        source.backup(target)
+        target.commit()
+
+
+def _copy_into_open_target(src: Path, dst: Path) -> None:
+    with closing(_connect(src, readonly=True)) as source, closing(_connect(dst)) as target:
+        source.backup(target)
+        target.commit()
+
+
+def publish(src: Path, dst: Path) -> dict:
+    src, dst = src.resolve(), dst.resolve()
+    if src == dst:
+        raise ValueError("source staging database and active database must be different paths")
+    staged = validate(src)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    rollback = None
+    if dst.exists():
+        validate(dst, require_runtime_schema=False)
+        stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        rollback = dst.with_name(f"{dst.name}.rollback-{stamp}-{os.getpid()}.sqlite3")
+        _backup(dst, rollback)
+        validate(rollback, require_runtime_schema=False)
+    try:
+        if dst.exists():
+            _copy_into_open_target(src, dst)
+        else:
+            # First installation is built beside the target and renamed only
+            # after the copy has passed all validation checks.
+            first = dst.with_name(dst.name + ".publishing")
+            first.unlink(missing_ok=True)
+            _backup(src, first)
+            validate(first)
+            os.replace(first, dst)
+        published = validate(dst)
+        if published != staged:
+            raise ValueError(f"published database summary differs: {published} != {staged}")
+    except BaseException:
+        if rollback is not None and rollback.is_file():
+            _copy_into_open_target(rollback, dst)
+        raise
+    return {**published, "rollback": str(rollback) if rollback else None}
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 3:
+        print("usage: publish_db.py <staging.sqlite3> <active.sqlite3>", file=sys.stderr)
+        return 2
+    try:
+        result = publish(Path(argv[1]), Path(argv[2]))
+    except Exception as exc:
+        print(f"publish failed: {exc}", file=sys.stderr)
+        return 1
+    print("published %d chunks / %d FTS rows; schema=%s; rollback=%s" %
+          (result["chunks"], result["fts"], result["schema_version"], result["rollback"] or "none"))
+    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    raise SystemExit(main(sys.argv))

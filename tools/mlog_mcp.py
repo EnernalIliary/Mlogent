@@ -497,12 +497,11 @@ TOOLS = [
     },
     {
         "name": "mlog_kb",
-        "description": "Keyword search over knowledge/ (130+ articles: mechanics, "
-                       "numbers, source anchors) and optionally docs/. No embeddings, "
-                       "no index build: pure lexical BM25 over heading sections, so it "
-                       "works on a bare deployment. Use it to check a fact before you "
-                       "write mlog (what a block is called in Chinese, tick budgets, "
-                       "why a link variable reads null).",
+        "description": "Search versioned Mindustry knowledge. Exact numeric facts are "
+                       "looked up from structured data first; other questions use the "
+                       "available hybrid dense + FTS retriever, with a lexical fallback "
+                       "when the local index or embedding runtime is unavailable. Results "
+                       "include source paths, versions and evidence metadata when available.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -510,7 +509,11 @@ TOOLS = [
                 "k": {"type": "integer", "description": "hits, default 6"},
                 "kind": {"type": "string", "enum": ["knowledge", "all"],
                          "description": "knowledge = articles only (default); "
-                                        "all = also docs/ (evidence and entry docs)"},
+                                        "all = also reviewed technical docs"},
+                "version": {"type": "string", "description": "optional Mindustry version filter, e.g. v160.7"},
+                "domain": {"type": "string", "description": "optional knowledge domain filter"},
+                "status": {"type": "string", "description": "optional document status filter"},
+                "rerank": {"type": "boolean", "description": "optional Cross Encoder rerank (requires the cached model)"},
             },
             "required": ["query"],
         },

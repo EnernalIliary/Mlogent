@@ -1,6 +1,6 @@
 {
  "version": "1",
- "generated": "2026-11-19T15:44:17+08:00",
+ "generated": "2026-11-29T14:19:55+08:00",
  "root": "knowledge",
  "read_order": [
   "index.json",
@@ -1300,6 +1300,20 @@
      "status": "active",
      "domain": "mlog",
      "lines": 189
+    },
+    {
+     "id": "MLOG.WORLD.002",
+     "path": "knowledge/06-mlog/M11-世界指令实战样例.md",
+     "title": "World processor examples collected from real blueprints",
+     "tokens": 559,
+     "tokens_est": false,
+     "conf": "E",
+     "ver": [
+      "v160.7_rt"
+     ],
+     "status": "active",
+     "domain": "mlog",
+     "lines": 163
     }
    ]
   },
@@ -1481,34 +1495,6 @@
      "status": "active",
      "domain": "evidence",
      "lines": 209
-    },
-    {
-     "id": "",
-     "path": "knowledge/08-evidence/_report/_rtverify/RERUN.md",
-     "title": "RERUN",
-     "tokens": 1248,
-     "tokens_est": true,
-     "conf": "",
-     "ver": [
-      ""
-     ],
-     "status": "",
-     "domain": "08-evidence",
-     "lines": 235
-    },
-    {
-     "id": "",
-     "path": "knowledge/08-evidence/_report/rt_verify.md",
-     "title": "rt_verify",
-     "tokens": 3189,
-     "tokens_est": true,
-     "conf": "",
-     "ver": [
-      ""
-     ],
-     "status": "",
-     "domain": "08-evidence",
-     "lines": 319
     }
    ]
   }
@@ -1631,8 +1617,8 @@
   {
    "path": "knowledge/00-data/en_titles.json",
    "kind": "canonical",
-   "records": 86,
-   "bytes": 24978,
+   "records": 87,
+   "bytes": 25256,
    "keys": [
     "en_summary",
     "en_title"
@@ -2081,469 +2067,10 @@
  ],
  "evidence": [
   {
-   "path": "knowledge/08-evidence/_README.md",
-   "kind": "top",
-   "bytes": 3942,
-   "desc": "top"
-  },
-  {
-   "path": "knowledge/08-evidence/_report/_rtverify/_raw/counts.json",
-   "kind": "_report",
-   "bytes": 61,
-   "desc": "_report",
-   "entries": 0
-  },
-  {
-   "path": "knowledge/08-evidence/_report/_rtverify/_raw/probe_consts.json",
-   "kind": "_report",
-   "bytes": 12222,
-   "desc": "_report",
-   "entries": 12
-  },
-  {
-   "path": "knowledge/08-evidence/_report/_rtverify/rerun.json",
-   "kind": "_report",
-   "bytes": 24662,
-   "desc": "_report",
-   "entries": 81
-  },
-  {
-   "path": "knowledge/08-evidence/_report/_rtverify/RERUN.md",
-   "kind": "_report",
-   "bytes": 12864,
-   "desc": "_report"
-  },
-  {
-   "path": "knowledge/08-evidence/_report/rt_verify.md",
-   "kind": "_report",
-   "bytes": 28172,
-   "desc": "_report"
-  },
-  {
    "path": "knowledge/08-evidence/anti-patterns.md",
    "kind": "top",
    "bytes": 10621,
    "desc": "top"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_check_jsonl.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 3355,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_gen_core.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 9972,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_gen_d1.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 28311,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_gen_d2a.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 28868,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_gen_d2b.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 27285,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_gen_d2c.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 25116,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_gen_derive.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 26994,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_peek3.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 1909,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_peek_all.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 2447,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_peek_flow.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 1485,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_peek_one.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 1946,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_sample.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 1910,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_tmp_build_base.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 1318,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_tmp_build_final.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 1187,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_tmp_build_scope.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 1413,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_tmp_count.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 2436,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_tmp_dom.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 2754,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_tmp_dom2.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 3649,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_tmp_snap.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 2176,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_tmp_snap2.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 1892,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/_tmp_summary.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 3265,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/classify_sources.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 9856,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/gen_questions.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 10697,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/hybrid_diag.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 16996,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/kb_refrac.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 14617,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/kb_scope_eval.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 26186,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/merge_report.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 16830,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/__pycache__/subset_report.cpython-311.pyc",
-   "kind": "bench",
-   "bytes": 9886,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_check_jsonl.py",
-   "kind": "bench",
-   "bytes": 1116,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_gen_core.py",
-   "kind": "bench",
-   "bytes": 5247,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_gen_d1.py",
-   "kind": "bench",
-   "bytes": 21881,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_gen_d2a.py",
-   "kind": "bench",
-   "bytes": 21745,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_gen_d2b.py",
-   "kind": "bench",
-   "bytes": 20448,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_gen_d2c.py",
-   "kind": "bench",
-   "bytes": 18429,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_gen_derive.py",
-   "kind": "bench",
-   "bytes": 23652,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_peek3.py",
-   "kind": "bench",
-   "bytes": 891,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_peek_all.py",
-   "kind": "bench",
-   "bytes": 1155,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_peek_flow.py",
-   "kind": "bench",
-   "bytes": 574,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_peek_one.py",
-   "kind": "bench",
-   "bytes": 694,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_sample.py",
-   "kind": "bench",
-   "bytes": 693,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_tmp_build_base.py",
-   "kind": "bench",
-   "bytes": 642,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_tmp_build_final.py",
-   "kind": "bench",
-   "bytes": 564,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_tmp_build_scope.py",
-   "kind": "bench",
-   "bytes": 717,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_tmp_count.py",
-   "kind": "bench",
-   "bytes": 743,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_tmp_dom.py",
-   "kind": "bench",
-   "bytes": 1006,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_tmp_dom2.py",
-   "kind": "bench",
-   "bytes": 1148,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_tmp_snap.py",
-   "kind": "bench",
-   "bytes": 920,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_tmp_snap2.py",
-   "kind": "bench",
-   "bytes": 748,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/_tmp_summary.py",
-   "kind": "bench",
-   "bytes": 1077,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/classify_sources.py",
-   "kind": "bench",
-   "bytes": 4139,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/eval_report.json",
-   "kind": "bench",
-   "bytes": 55256,
-   "desc": "benchmark questions",
-   "entries": 4
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/final_ab2_pq.json",
-   "kind": "bench",
-   "bytes": 128980,
-   "desc": "benchmark questions",
-   "entries": 0
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/final_ab_pq.json",
-   "kind": "bench",
-   "bytes": 129361,
-   "desc": "benchmark questions",
-   "entries": 0
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/gen_questions.py",
-   "kind": "bench",
-   "bytes": 4882,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/hybrid_diag.json",
-   "kind": "bench",
-   "bytes": 40953,
-   "desc": "benchmark questions",
-   "entries": 4
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/hybrid_diag.py",
-   "kind": "bench",
-   "bytes": 6667,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/hybrid_diag_k20.json",
-   "kind": "bench",
-   "bytes": 43929,
-   "desc": "benchmark questions",
-   "entries": 4
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/kb_refrac.py",
-   "kind": "bench",
-   "bytes": 5263,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/kb_scope_eval.py",
-   "kind": "bench",
-   "bytes": 11247,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/merge_report.py",
-   "kind": "bench",
-   "bytes": 8415,
-   "desc": "benchmark questions"
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/questions-derive.jsonl",
-   "kind": "bench",
-   "bytes": 23731,
-   "desc": "benchmark questions",
-   "lines": 24
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/refrac.json",
-   "kind": "bench",
-   "bytes": 57969,
-   "desc": "benchmark questions",
-   "entries": 3
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/scope_ab.json",
-   "kind": "bench",
-   "bytes": 11906,
-   "desc": "benchmark questions",
-   "entries": 1
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/scope_ab_pq.json",
-   "kind": "bench",
-   "bytes": 630982,
-   "desc": "benchmark questions",
-   "entries": 0
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/snap_ab.json",
-   "kind": "bench",
-   "bytes": 14282,
-   "desc": "benchmark questions",
-   "entries": 1
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/snap_ab_pq.json",
-   "kind": "bench",
-   "bytes": 757094,
-   "desc": "benchmark questions",
-   "entries": 0
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/subset_report.json",
-   "kind": "bench",
-   "bytes": 9503,
-   "desc": "benchmark questions",
-   "entries": 5
-  },
-  {
-   "path": "knowledge/08-evidence/bench/_scripts/subset_report.py",
-   "kind": "bench",
-   "bytes": 4238,
-   "desc": "benchmark questions"
   },
   {
    "path": "knowledge/08-evidence/bench/final_ab.json",
@@ -2576,7 +2103,7 @@
   {
    "path": "knowledge/08-evidence/bench/README.md",
    "kind": "bench",
-   "bytes": 47901,
+   "bytes": 51086,
    "desc": "benchmark questions"
   },
   {
@@ -2612,264 +2139,6 @@
    "bytes": 13812,
    "desc": "top",
    "entries": 30
-  },
-  {
-   "path": "knowledge/08-evidence/probes/__pycache__/_harness.cpython-311.pyc",
-   "kind": "probes",
-   "bytes": 5554,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/_harness.py",
-   "kind": "probes",
-   "bytes": 3371,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/_run_all.py",
-   "kind": "probes",
-   "bytes": 514,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-0tp9k70b/config/logs/log-0.txt",
-   "kind": "probes",
-   "bytes": 4538,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-0tp9k70b/config/rules.hjson",
-   "kind": "probes",
-   "bytes": 74,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-0tp9k70b/config/settings.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-0tp9k70b/config/settings_backups/1794083659658.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-57ejagi5/config/logs/log-0.txt",
-   "kind": "probes",
-   "bytes": 11718,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-57ejagi5/config/rules.hjson",
-   "kind": "probes",
-   "bytes": 74,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-57ejagi5/config/settings.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-57ejagi5/config/settings_backups/1794084510690.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-5xg_199e/config/logs/log-0.txt",
-   "kind": "probes",
-   "bytes": 1137,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-5xg_199e/config/rules.hjson",
-   "kind": "probes",
-   "bytes": 74,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-5xg_199e/config/settings.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-5xg_199e/config/settings_backups/1794084142610.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-alv6073i/config/logs/log-0.txt",
-   "kind": "probes",
-   "bytes": 11711,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-alv6073i/config/rules.hjson",
-   "kind": "probes",
-   "bytes": 74,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-alv6073i/config/settings.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-alv6073i/config/settings_backups/1794084413979.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-cplivw_a/config/logs/log-0.txt",
-   "kind": "probes",
-   "bytes": 11629,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-cplivw_a/config/rules.hjson",
-   "kind": "probes",
-   "bytes": 74,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-cplivw_a/config/settings.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-cplivw_a/config/settings_backups/1794083813706.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-hhc8y8mm/config/logs/log-0.txt",
-   "kind": "probes",
-   "bytes": 834,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-hhc8y8mm/config/rules.hjson",
-   "kind": "probes",
-   "bytes": 74,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-hhc8y8mm/config/settings.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-hhc8y8mm/config/settings_backups/1794084301184.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-kvw_pc8r/config/logs/log-0.txt",
-   "kind": "probes",
-   "bytes": 4538,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-kvw_pc8r/config/rules.hjson",
-   "kind": "probes",
-   "bytes": 74,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-kvw_pc8r/config/settings.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-kvw_pc8r/config/settings_backups/1794083482152.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-ox4_yqfv/config/logs/log-0.txt",
-   "kind": "probes",
-   "bytes": 4586,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-ox4_yqfv/config/rules.hjson",
-   "kind": "probes",
-   "bytes": 74,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-ox4_yqfv/config/settings.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-ox4_yqfv/config/settings_backups/1794083969224.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-v23k368w/config/logs/log-0.txt",
-   "kind": "probes",
-   "bytes": 11660,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-v23k368w/config/rules.hjson",
-   "kind": "probes",
-   "bytes": 74,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-v23k368w/config/settings.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-v23k368w/config/settings_backups/1794084068791.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-z5fig7st/config/logs/log-0.txt",
-   "kind": "probes",
-   "bytes": 1088,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-z5fig7st/config/rules.hjson",
-   "kind": "probes",
-   "bytes": 74,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-z5fig7st/config/settings.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/probes/out/_simwork/run-z5fig7st/config/settings_backups/1794084363702.bin",
-   "kind": "probes",
-   "bytes": 13,
-   "desc": "probe scripts"
   },
   {
    "path": "knowledge/08-evidence/probes/out/L1-01.txt",
@@ -3136,7 +2405,7 @@
    "kind": "bench",
    "desc": "benchmark questions",
    "files": 32,
-   "bytes": 2280854
+   "bytes": 2284039
   },
   {
    "path": "knowledge/08-evidence/probes/",
@@ -3149,8 +2418,8 @@
  "docs": [
   {
    "path": "knowledge/KB.md",
-   "bytes": 14528,
-   "tokens": 1566
+   "bytes": 14492,
+   "tokens": 1559
   },
   {
    "path": "knowledge/CONVENTIONS.md",
@@ -3169,29 +2438,28 @@
   }
  ],
  "counts": {
-  "articles": 96,
+  "articles": 95,
   "by_domain": {
    "01-execution": 6,
    "02-world": 16,
    "03-combat": 39,
    "04-units": 6,
    "05-campaign": 6,
-   "06-mlog": 10,
+   "06-mlog": 11,
    "07-patterns": 9,
-   "08-evidence": 4
+   "08-evidence": 2
   },
   "data_tables": 13,
-  "data_records": 1125,
+  "data_records": 1126,
   "data_raw_tables": 7,
-  "evidence_files": 171,
+  "evidence_files": 54,
   "evidence_by_kind": {
-   "top": 7,
-   "_report": 5,
-   "bench": 74,
-   "probes": 85
+   "top": 6,
+   "bench": 6,
+   "probes": 42
   },
   "evidence_dirs": 2,
-  "tokens_total": 95631,
+  "tokens_total": 91746,
   "empty": false
  },
  "notes": [

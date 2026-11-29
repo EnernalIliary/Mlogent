@@ -31,6 +31,8 @@ from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SERVER = os.path.join(ROOT, "tools", "mlog_mcp_http.py")
+_SCHEDULER_TEST_DIR = tempfile.TemporaryDirectory(prefix="mlog-mcphttp-scheduler-")
+os.environ["MLOG_RESOURCE_DB"] = os.path.join(_SCHEDULER_TEST_DIR.name, "scheduler.sqlite3")
 
 TOOLS = os.path.join(ROOT, "tools")
 if TOOLS not in sys.path:
@@ -165,6 +167,20 @@ class Protocol(unittest.TestCase):
              "params": {"name": "mlog_check", "arguments": {"code": "jump 5 always"}}})
         self.assertEqual(status, 200)
         self.assertTrue(json.loads(body)["result"]["isError"])
+
+    def test_mlog_kb_http_returns_a_structured_versioned_fact(self):
+        status, body, _ = self.srv.post({
+            "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+            "params": {"name": "mlog_kb", "arguments": {
+                "query": "duo range", "version": "v160.7"}}})
+        self.assertEqual(status, 200)
+        result = json.loads(body)["result"]
+        self.assertFalse(result["isError"])
+        payload = json.loads(result["content"][0]["text"])
+        self.assertEqual(payload["status"], "found")
+        self.assertEqual(payload["value"], 160)
+        self.assertEqual(payload["game_version"], "v160.7")
+        self.assertIn("knowledge/00-data/turrets.json#id=duo", payload["source"])
 
     def test_extract_inventory_selection_and_batch_fetch(self):
         import aigenerated

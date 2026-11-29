@@ -7,7 +7,7 @@ cross-encoder (bge-reranker-base; off by default — it is weak on short
 Chinese keyword queries). Everything runs locally through
 ``fastembed``/onnxruntime; no network is needed after the models are cached.
 
-    python tools/kb.py build                 # index docs + tool sources
+    python tools/kb.py build                 # build a separate staging index
     python tools/kb.py search "jump 标签" -k 6
     python tools/kb.py search "read @this" --kind doc
     python tools/kb.py serve                 # MCP server on stdio
@@ -77,10 +77,12 @@ DOC_FILES = [
     "knowledge/KB.md",
     "knowledge/CONVENTIONS.md",
     "knowledge/VERSION.md",
+    "knowledge/GLOSSARY.md",
 ]
-CODE_GLOBS = ["tools/*.py", "tools/mlogent/**/*.py", "tests/run_tests.py"]
-# 2026-11-17: docs/游戏速查/ 的薄投影已删（数值母本在 knowledge/00-data/*.json）。
-# 保留这个开关是为了以后还要索引"非 knowledge 的文档"时不必改逻辑。
+# Repository code is indexed separately. Keep this empty: code must never leak
+# into the Knowledge Runtime's corpus or its FTS/vector candidate lists.
+CODE_GLOBS: list[str] = []
+# Reviewed technical documents outside knowledge/ remain an explicit allowlist.
 DOC_GLOBS: list[str] = []
 EXCLUDE_DIRS = {"__pycache__", "out", ".git", "assetsraw", "Mindustry-Source", "Arc-Source"}
 # 语料权重（20 题确定性样本对照实验，见 knowledge/_report/bench20_*.md）：
@@ -96,6 +98,27 @@ def _path_weight(path: str) -> float:
     if path.startswith("tools/") or path.startswith("tests/"):
         return CODE_PENALTY
     return 1.0
+
+
+def _row_weight(row) -> float:
+    """Keep primary articles ahead of evidence records and table summaries."""
+    if row[4] == "evidence":
+        return 0.55
+    if row[4] == "data":
+        return 0.9
+    return _path_weight(row[1])
+
+
+def _version_matches(requested: str, versions) -> bool:
+    """Match a release tag exactly, allowing evidence suffixes such as _rt/_src."""
+    wanted = requested.casefold().removeprefix("v")
+    if isinstance(versions, str):
+        versions = [versions]
+    for value in versions or []:
+        actual = str(value).casefold().removeprefix("v")
+        if actual == wanted or actual.startswith((wanted + "_", wanted + "-")):
+            return True
+    return False
 
 
 # ---------------------------------------------------------------- 检索策略 A/B/C
@@ -125,6 +148,7 @@ CANDIDATES = int(os.environ.get("KB_CANDIDATES", "40"))
 MODE = os.environ.get("KB_MODE", "hybrid").strip().lower()
 if MODE not in ("hybrid", "dense", "sparse"):
     MODE = "hybrid"
+_CORPUS_META_CACHE: tuple[int, dict[str, dict]] | None = None
 
 
 _EMB = None
@@ -319,28 +343,28 @@ def _rel(p: Path) -> str:
 
 
 def _knowledge_files() -> list[Path]:
-    """knowledge/ 下的文章（md），排除 tools/ 与 00-data/（后者走 schema 摘要）。
-
-    _report/、_kb/、_raw/ 等工作产物目录一律不进口语料：它们本身是检索报告，
-    一旦入库会自我引用（实测 knowledge/_report/smoke_demo_new.md 抢到
-    「conveyor 每秒运几件」的 top1），对回答没有价值。
-    """
+    """Return article sources listed in the checked-in knowledge index only."""
     if not KNOWLEDGE_DIR.is_dir():
         return []
+    index_path = KNOWLEDGE_DIR / "index.json"
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise SystemExit("knowledge/index.json is missing or invalid; rebuild and validate it first")
     out = []
-    for p in sorted(KNOWLEDGE_DIR.rglob("*.md")):
-        if not p.is_file():
-            continue
-        try:
-            parts = p.relative_to(KNOWLEDGE_DIR).parts
-        except ValueError:
-            parts = (p.name,)
-        if any(part.startswith("_") for part in parts) or any(part in EXCLUDE_DIRS for part in parts):
-            continue
-        if KNOWLEDGE_TOOLS_DIR in p.parents or DATA_DIR in p.parents:
-            continue
-        out.append(p)
-    return out
+    for domain in index.get("domains", []):
+        for article in domain.get("articles", []):
+            rel = article.get("path")
+            if not isinstance(rel, str) or not rel.startswith("knowledge/") or not rel.endswith(".md"):
+                continue
+            if any(part.startswith("_") or part == "__pycache__" for part in Path(rel).parts):
+                continue
+            path = KNOWLEDGE_DIR / Path(rel).relative_to("knowledge")
+            if path.is_file():
+                out.append(path)
+            else:
+                raise SystemExit(f"knowledge index points at missing article: {rel}")
+    return sorted(set(out))
 
 
 def _fmt_val(v) -> str:
@@ -405,57 +429,191 @@ def _corpus() -> list[tuple[Path, str]]:
         p = ROOT / rel
         if p.is_file():
             files.append((p, "doc"))
-    for pattern in CODE_GLOBS:
-        for p in sorted(ROOT.glob(pattern)):
-            if p.is_file() and not any(part in EXCLUDE_DIRS for part in p.parts):
-                files.append((p, "code"))
     for pattern in DOC_GLOBS:
         for p in sorted(ROOT.glob(pattern)):
             if p.is_file() and not any(part in EXCLUDE_DIRS for part in p.parts):
                 files.append((p, "doc"))
     for p in _knowledge_files():
         files.append((p, "doc"))
-    return files
+    claims = KNOWLEDGE_DIR / "08-evidence" / "claims.jsonl"
+    if claims.is_file():
+        files.append((claims, "evidence"))
+    # Contract docs are also listed in DOC_FILES; dedupe paths before chunking.
+    unique: dict[str, tuple[Path, str]] = {}
+    for path, kind in files:
+        unique.setdefault(str(path.resolve()), (path, kind))
+    return list(unique.values())
+
+
+def _corpus_metadata() -> dict[str, dict]:
+    """Read source metadata from the checked-in knowledge index and frontmatter."""
+    global _CORPUS_META_CACHE
+    index_path = KNOWLEDGE_DIR / "index.json"
+    stamp = index_path.stat().st_mtime_ns if index_path.exists() else 0
+    if _CORPUS_META_CACHE is not None and _CORPUS_META_CACHE[0] == stamp:
+        return _CORPUS_META_CACHE[1]
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    out: dict[str, dict] = {}
+    for domain in index.get("domains", []):
+        for article in domain.get("articles", []):
+            rel = article.get("path")
+            if not isinstance(rel, str):
+                continue
+            path = ROOT / rel
+            meta = {
+                "document_id": article.get("id"),
+                "title": article.get("title"),
+                "domain": article.get("domain") or domain.get("code", "").lower(),
+                "document_type": "mechanism_article",
+                "status": article.get("status"),
+                "confidence": article.get("conf"),
+                "game_version": article.get("ver", []),
+            }
+            # Keep source/dependency fields from actual frontmatter, not a lossy
+            # reconstruction from the navigation index.
+            try:
+                tools_dir = str(KNOWLEDGE_TOOLS_DIR)
+                if tools_dir not in sys.path:
+                    sys.path.insert(0, tools_dir)
+                from check_kb import parse_frontmatter
+                source_meta, _, _ = parse_frontmatter(path.read_text(encoding="utf-8-sig"))
+            except (OSError, ImportError, ValueError):
+                source_meta = None
+            if isinstance(source_meta, dict):
+                for key in ("src", "depends", "data", "tags"):
+                    if key in source_meta:
+                        meta[key] = source_meta[key]
+            out[rel] = meta
+    for entry in index.get("data", []):
+        rel = entry.get("path")
+        if isinstance(rel, str):
+            versions = set()
+            try:
+                data_obj = json.loads((ROOT / rel).read_text(encoding="utf-8-sig"))
+                recs = data_obj if isinstance(data_obj, list) else []
+                if isinstance(data_obj, dict):
+                    recs = next((data_obj.get(key) for key in
+                                 ("records", "items", "entries", "rows", "data")
+                                 if isinstance(data_obj.get(key), list)), [])
+                if isinstance(recs, list):
+                    for rec in recs[:2000]:
+                        value = rec.get("ver") if isinstance(rec, dict) else None
+                        if isinstance(value, str):
+                            versions.add(value)
+                        elif isinstance(value, list):
+                            versions.update(str(v) for v in value)
+            except (OSError, ValueError):
+                pass
+            out[rel] = {"document_id": None, "title": Path(rel).name,
+                        "domain": "data", "document_type": "structured_data",
+                        "status": "active", "confidence": "S",
+                        "game_version": sorted(versions), "table_kind": entry.get("kind"),
+                        "record_count": entry.get("records"),
+                        "source": rel}
+            if rel.startswith("knowledge/"):
+                out[rel[len("knowledge/"):]] = out[rel]
+    for entry in index.get("evidence", []):
+        rel = entry.get("path")
+        if isinstance(rel, str):
+            out[rel] = {"document_id": None, "title": Path(rel).name,
+                        "domain": "evidence", "document_type": entry.get("kind", "evidence"),
+                        "status": "active", "confidence": "E",
+                        "game_version": [], "source": rel}
+    _CORPUS_META_CACHE = (stamp, out)
+    return out
+
+
+def _metadata_for(path: Path, rel: str, source_hash: str,
+                  metadata: dict[str, dict]) -> dict:
+    meta = dict(metadata.get(rel, {}))
+    meta.setdefault("document_id", None)
+    meta.setdefault("title", Path(rel).name)
+    meta.setdefault("domain", "technical_reference")
+    meta.setdefault("document_type", "reviewed_technical_document")
+    meta.setdefault("status", "active")
+    meta.setdefault("confidence", "U")
+    meta.setdefault("game_version", [])
+    meta["content_hash"] = source_hash
+    return meta
 
 
 # ---------------------------------------------------------------- index
-def _build_unlocked(quiet: bool = False) -> dict:
+def _build_unlocked(quiet: bool = False, output: Path | None = None) -> dict:
     KB_DIR.mkdir(parents=True, exist_ok=True)
-    building = DB_PATH.with_name(DB_PATH.name + ".building")
+    output = Path(output) if output is not None else KB_DIR / "staging" / "kb.sqlite3"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if output.resolve() == DB_PATH.resolve():
+        raise ValueError("building directly over the active KB is forbidden; use a staging path")
+    building = output.with_name(output.name + ".building")
     building.unlink(missing_ok=True)
     conn = sqlite3.connect(building)
     conn.executescript(
         """CREATE TABLE chunks(
                id INTEGER PRIMARY KEY, path TEXT, start INTEGER, end INTEGER,
-               kind TEXT, heading TEXT, text TEXT, vec BLOB);
+               kind TEXT, heading TEXT, text TEXT, vec BLOB,
+               meta_json TEXT NOT NULL DEFAULT '{}', content_hash TEXT NOT NULL);
            CREATE VIRTUAL TABLE fts USING fts5(
                text, heading, path, content='chunks', content_rowid='id',
-               tokenize='trigram');"""
+               tokenize='trigram');
+           CREATE TABLE index_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);"""
     )
     rows: list[tuple] = []
     seen: set[str] = set()
+    metadata = _corpus_metadata()
     data_summaries = _data_summaries()
     for path, kind in _corpus():
         try:
-            text = path.read_text(encoding="utf-8-sig")
+            raw = path.read_bytes()
+            source_hash = hashlib.sha256(raw).hexdigest()
+            text = raw.decode("utf-8-sig")
         except UnicodeDecodeError:
             continue
         rel = _rel(path)
+        doc_meta = _metadata_for(path, rel, source_hash, metadata)
+        if path.suffix.lower() == ".jsonl":
+            for line_no, line in enumerate(text.splitlines(), 1):
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(record, dict) or record.get("verdict") in ("❌", "excluded"):
+                    continue
+                claim_text = "\n".join(str(record.get(key, "")) for key in
+                                        ("claim", "expect", "how", "evidence") if record.get(key))
+                if len(re.sub(r"\s+", "", claim_text)) < 24:
+                    continue
+                row_meta = dict(doc_meta)
+                row_meta.update({"document_id": record.get("id"),
+                                 "domain": record.get("area", "evidence"),
+                                 "status": "validated" if str(record.get("verdict", "")).startswith("✅") else "unverified",
+                                 "confidence": record.get("conf", "U"),
+                                 "game_version": record.get("ver", []),
+                                 "source": record.get("src", []),
+                                 "verdict": record.get("verdict")})
+                rows.append((rel, line_no, line_no, "evidence", record.get("id", ""),
+                             claim_text, json.dumps(row_meta, ensure_ascii=False), source_hash))
+            continue
         for ch in _section_chunks(text, rel, kind):
             norm = re.sub(r"\s+", "", ch["text"])
             if len(norm) < 24 or norm in seen:
                 continue  # 同一段文字在 SKILL/README 等文档里重复出现时只留第一份
             seen.add(norm)
             rows.append((ch["path"], ch["start"], ch["end"], ch["kind"],
-                         ch["heading"], ch["text"]))
+                         ch["heading"], ch["text"], json.dumps(doc_meta, ensure_ascii=False), source_hash))
     for rel, text in data_summaries:  # 00-data 摘要按 data 类型入库，便于精确查数值
         for ch in _section_chunks(text, rel, "data"):
             norm = re.sub(r"\s+", "", ch["text"])
             if len(norm) < 24 or norm in seen:
                 continue
             seen.add(norm)
-            rows.append((ch["path"], ch["start"], ch["end"], "data",
-                         ch["heading"], ch["text"]))
+            raw_path = KNOWLEDGE_DIR / rel
+            try:
+                source_hash = hashlib.sha256(raw_path.read_bytes()).hexdigest()
+            except OSError:
+                source_hash = ""
+            data_meta = _metadata_for(raw_path, "knowledge/" + rel, source_hash, metadata)
+            rows.append(("knowledge/" + ch["path"], ch["start"], ch["end"], "data",
+                         ch["heading"], ch["text"], json.dumps(data_meta, ensure_ascii=False), source_hash))
     if not rows:
         raise SystemExit("no corpus files found")
 
@@ -467,16 +625,47 @@ def _build_unlocked(quiet: bool = False) -> dict:
         vecs.extend(model.embed(batch))
     import numpy as np
     conn.executemany(
-        "INSERT INTO chunks(path,start,end,kind,heading,text,vec) VALUES (?,?,?,?,?,?,?)",
+        "INSERT INTO chunks(path,start,end,kind,heading,text,vec,meta_json,content_hash) "
+        "VALUES (?,?,?,?,?,?,?,?,?)",
         [(r[0], r[1], r[2], r[3], r[4], r[5],
-          np.asarray(v, dtype="float32").tobytes()) for r, v in zip(rows, vecs)])
+          np.asarray(v, dtype="float32").tobytes(), r[6], r[7])
+         for r, v in zip(rows, vecs)])
     conn.execute("INSERT INTO fts(rowid,text,heading,path) SELECT id,text,heading,path FROM chunks")
+    source_records = []
+    for path, _ in _corpus():
+        rel = _rel(path)
+        source_records.append((rel, hashlib.sha256(path.read_bytes()).hexdigest()))
+    for entry in json.loads((KNOWLEDGE_DIR / "index.json").read_text(encoding="utf-8")).get("data", []):
+        rel = entry.get("path")
+        path = ROOT / rel if isinstance(rel, str) else None
+        if path is not None and path.is_file():
+            source_records.append((rel, hashlib.sha256(path.read_bytes()).hexdigest()))
+    corpus_manifest = hashlib.sha256("\n".join(f"{p} {h}" for p, h in sorted(source_records)).encode()).hexdigest()
+    try:
+        import subprocess
+        revision = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+                                  check=True, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace").stdout.strip()
+        dirty = bool(subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain"],
+                                    check=True, capture_output=True, text=True,
+                                    encoding="utf-8", errors="replace").stdout.strip())
+    except Exception:
+        revision = "unknown"
+        dirty = True
+    conn.executemany("INSERT INTO index_meta(key,value) VALUES (?,?)", [
+        ("schema_version", "2"), ("chunker_version", "kb-chunker-v2"),
+        ("embedding_model", EMB_MODEL), ("embedding_dimensions", str(len(vecs[0]))),
+        ("corpus_manifest_sha256", corpus_manifest), ("source_revision", revision),
+        ("source_worktree_dirty", "1" if dirty else "0"),
+    ])
     conn.commit()
     n = conn.execute("SELECT count(*) FROM chunks").fetchone()[0]
     conn.close()
-    os.replace(building, DB_PATH)
+    os.replace(building, output)
     stats = {"chunks": n, "files": len({r[0] for r in rows}),
-             "data_tables": len(data_summaries)}
+             "data_tables": len(data_summaries), "output": str(output),
+             "corpus_manifest_sha256": corpus_manifest, "source_revision": revision,
+             "source_worktree_dirty": dirty}
     if not quiet:
         print(json.dumps(stats, ensure_ascii=False))
     return stats
@@ -491,10 +680,10 @@ def _knowledge_request(operation, *, timeout):
                            capacity=4 if operation == "read" else 1, queue_limit=8)
 
 
-def build(quiet: bool = False) -> dict:
+def build(quiet: bool = False, output: Path | None = None) -> dict:
     from mlog_resource_scheduler import SCHEDULER
     with SCHEDULER.hold(_knowledge_request("write", timeout=120)):
-        return _build_unlocked(quiet)
+        return _build_unlocked(quiet, output)
 
 
 def _open() -> sqlite3.Connection:
@@ -504,10 +693,31 @@ def _open() -> sqlite3.Connection:
 
 
 def _fts_query(q: str) -> str:
+    """Make a trigram-FTS disjunction from query terms, not one exact sentence.
+
+    The previous implementation quoted the entire natural-language question;
+    SQLite then required that exact character sequence in one chunk, which made
+    sparse retrieval nearly useless for paraphrases. Three-character CJK grams
+    match the FTS tokenizer; longer ASCII identifiers remain whole terms.
+    """
     q = q.strip()
-    if len(q) < 3:
+    if not q:
         return ""
-    return '"' + q.replace('"', '""') + '"'
+    terms: list[str] = []
+    for run in re.findall(r"[\u3400-\u9fff]+", q):
+        if len(run) >= 3:
+            terms.extend(run[i:i + 3] for i in range(len(run) - 2))
+    terms.extend(t for t in re.findall(r"[@A-Za-z_][@A-Za-z0-9_.:-]*", q) if len(t) >= 3)
+    unique = []
+    seen = set()
+    for term in terms:
+        key = term.casefold()
+        if key not in seen:
+            seen.add(key)
+            unique.append(term)
+    if not unique:
+        return ""
+    return " OR ".join('"' + term.replace('"', '""') + '"' for term in unique[:48])
 
 
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*(?::\d+(?:-\d+)?)?")
@@ -533,25 +743,41 @@ def _ident_terms(q: str) -> list[str]:
     return res[:6]
 
 
-def _scope_clause(kind: str | None) -> tuple[str, tuple]:
-    """A：默认只检索 knowledge/（含 00-data 摘要表）；显式指定 kind 时放行全库。"""
+def _scope_clause(kind: str | None, scope: str = "knowledge") -> tuple[str, tuple]:
+    """Select only the knowledge corpus; repository code has its own index."""
     conds, args = [], []
     if kind:
         conds.append("kind = ?")
         args.append(kind)
-    elif ONLY_KNOWLEDGE:
+    if ONLY_KNOWLEDGE and not kind and scope == "knowledge":
         conds.append("(path LIKE 'knowledge/%' OR path LIKE '00-data/%')")
     where = (" WHERE " + " AND ".join(conds)) if conds else ""
     return where, tuple(args)
 
 
-def _sparse(conn, query: str, candidates: int) -> list[tuple[int, float]]:
+def _sparse(conn, query: str, candidates: int,
+            allowed_ids: set[int] | None = None) -> list[tuple[int, float]]:
+    """Run FTS ranking within the already-filtered corpus candidate set.
+
+    Filtering after LIMIT is incorrect: out-of-scope code can consume all sparse
+    slots before Python drops it. A temp scope table makes SQLite apply the same
+    scope before ranking and LIMIT, without a giant IN (...) placeholder list.
+    """
+    if allowed_ids is not None:
+        conn.execute("CREATE TEMP TABLE IF NOT EXISTS kb_scope_ids(id INTEGER PRIMARY KEY)")
+        conn.execute("DELETE FROM kb_scope_ids")
+        conn.executemany("INSERT INTO kb_scope_ids(id) VALUES (?)",
+                         ((int(cid),) for cid in allowed_ids))
+        join = " JOIN kb_scope_ids s ON s.id=fts.rowid"
+    else:
+        join = ""
     got: dict[int, tuple[float, float]] = {}
     fq = _fts_query(query)
     if fq:
         try:
             for rid, s in conn.execute(
-                    "SELECT rowid, bm25(fts) FROM fts WHERE fts MATCH ? ORDER BY bm25(fts) LIMIT ?",
+                    "SELECT fts.rowid, bm25(fts) FROM fts" + join +
+                    " WHERE fts MATCH ? ORDER BY bm25(fts) LIMIT ?",
                     (fq, candidates)):
                 got[rid] = (1.0, float(s))
         except sqlite3.OperationalError:
@@ -562,7 +788,8 @@ def _sparse(conn, query: str, candidates: int) -> list[tuple[int, float]]:
             sub = " OR ".join('"' + t.replace('"', '""') + '"' for t in ids)
             try:
                 for rid, s in conn.execute(
-                        "SELECT rowid, bm25(fts) FROM fts WHERE fts MATCH ? ORDER BY bm25(fts) LIMIT ?",
+                        "SELECT fts.rowid, bm25(fts) FROM fts" + join +
+                        " WHERE fts MATCH ? ORDER BY bm25(fts) LIMIT ?",
                         (sub, candidates)):
                     if rid in got:
                         got[rid] = (2.0, min(got[rid][1], float(s)))
@@ -582,7 +809,10 @@ def _sparse(conn, query: str, candidates: int) -> list[tuple[int, float]]:
 
 
 def _search_unlocked(query: str, k: int = 6, kind: str | None = None,
-                     rerank: bool = False, candidates: int | None = None) -> list[dict]:
+                     rerank: bool = False, candidates: int | None = None,
+                     *, scope: str = "knowledge", version: str | None = None,
+                     domain: str | None = None, status: str | None = None,
+                     mode: str | None = None) -> list[dict]:
     """A/B/C 三开关默认全开（KB_ONLY_KNOWLEDGE / KB_DEDUPE_FILE / KB_ASCII_BOOST 置 0 回退）。
 
     返回项里的 score 是 RRF 融合分（名次派生，区分度天生只有百分之几），sim 是与问题的
@@ -590,29 +820,60 @@ def _search_unlocked(query: str, k: int = 6, kind: str | None = None,
     """
     if cjken is not None:
         query = cjken.expand(query)[0]
+    if scope not in ("knowledge", "all"):
+        raise ValueError("scope must be knowledge or all")
+    retrieval_mode = mode or MODE
     import numpy as np
     if candidates is None:
         candidates = CANDIDATES
     conn = _open()
-    where, args = _scope_clause(kind)
-    rows = conn.execute(f"SELECT id,path,start,end,kind,heading,text,vec FROM chunks{where}",
+    where, args = _scope_clause(kind, scope)
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(chunks)")}
+    select_meta = ",meta_json,content_hash" if {"meta_json", "content_hash"} <= columns else ",NULL,NULL"
+    rows = conn.execute(f"SELECT id,path,start,end,kind,heading,text,vec{select_meta} FROM chunks{where}",
                         args).fetchall()
+    meta_map = _corpus_metadata()
+    filtered = []
+    for row in rows:
+        try:
+            row_meta = json.loads(row[8]) if row[8] else {}
+        except (TypeError, ValueError):
+            row_meta = {}
+        source_meta = meta_map.get(row[1], {})
+        merged = {**source_meta, **row_meta}
+        if scope == "knowledge" and not (row[1].startswith("knowledge/") or row[1].startswith("00-data/")):
+            continue
+        if scope == "all" and row[4] == "code":
+            continue
+        versions = merged.get("game_version") or merged.get("ver", [])
+        if isinstance(versions, str):
+            versions = [versions]
+        if version and not _version_matches(version, versions):
+            continue
+        if domain and str(merged.get("domain", "")).casefold() != domain.casefold():
+            continue
+        if status and str(merged.get("status", "")).casefold() != status.casefold():
+            continue
+        filtered.append(row)
+    rows = filtered
     if not rows:
         conn.close()
         return []
-    if MODE == "sparse":
-        rows = [(r[0], r[1], r[2], r[3], r[4], r[5], r[6], b"") for r in rows]
+    if retrieval_mode == "sparse":
+        rows = [(r[0], r[1], r[2], r[3], r[4], r[5], r[6], b"", r[8], r[9])
+                for r in rows]
     by_id = {r[0]: r for r in rows}
     dense: list[int] = []
     sparse: list[tuple[int, float]] = []
     sims = None
-    if MODE in ("hybrid", "dense"):
+    if retrieval_mode in ("hybrid", "dense"):
         qv = np.asarray(next(iter(_embedder().embed([query]))), dtype="float32")
         mat = np.frombuffer(b"".join(r[7] for r in rows), dtype="float32").reshape(len(rows), -1)
         sims = mat @ qv / (np.linalg.norm(mat, axis=1) * np.linalg.norm(qv) + 1e-9)
         dense = list(np.argsort(-sims)[:candidates])
-    if MODE in ("hybrid", "sparse"):
-        sparse = _sparse(conn, query, candidates)
+    if retrieval_mode in ("hybrid", "sparse"):
+        sparse = _sparse(conn, query, candidates,
+                         allowed_ids={r[0] for r in rows})
     conn.close()
     # RRF 的分数是「名次倒数」(1/(60+rank))，同分区分度必然只有百分之几 —— 报告里那串
     # 0.0159/0.0167 就是名次 60 前后的倒数，不是置信度。真要一个能读的数字，得看余弦：
@@ -630,7 +891,7 @@ def _search_unlocked(query: str, k: int = 6, kind: str | None = None,
             fused[cid] = fused.get(cid, 0.0) + w / (60 + rank)
 
     def _score(cid: int) -> float:
-        return fused[cid] * _path_weight(by_id[cid][1])
+        return fused[cid] * _row_weight(by_id[cid])
 
     scores = {cid: _score(cid) for cid in fused}
     if rerank and fused:
@@ -639,7 +900,7 @@ def _search_unlocked(query: str, k: int = 6, kind: str | None = None,
             ids = sorted(fused, key=lambda c: -scores[c])[:candidates]
             vals = list(rr.rerank(query, [by_id[c][6] for c in ids]))
             for cid, v in zip(ids, vals):
-                scores[cid] = float(v) * _path_weight(by_id[cid][1])
+                scores[cid] = float(v) * _row_weight(by_id[cid])
         except Exception as exc:  # rerank is optional
             print(f"rerank skipped: {exc}", file=sys.stderr)
 
@@ -648,22 +909,33 @@ def _search_unlocked(query: str, k: int = 6, kind: str | None = None,
         out = []
         for cid in ordered:
             r = by_id[cid]
-            out.append({"path": r[1], "start": r[2], "end": r[3], "kind": r[4],
+        out.append({"path": r[1], "start": r[2], "end": r[3], "kind": r[4],
                         "heading": r[5], "text": r[6], "score": round(scores[cid], 4),
-                        "sim": round(sim_by_id.get(cid, 0.0), 3)})
+                    "sim": round(sim_by_id.get(cid, 0.0), 3),
+                    **_result_metadata(r)})
         return out
 
     # B：k 数文档而不是 chunk —— 同一 .md 的连号块合并成一条，正文裁到 1200 字符。
     per_file: dict[str, list[tuple[float, int]]] = {}
     for cid in fused:
-        per_file.setdefault(by_id[cid][1], []).append((scores[cid], cid))
+        row = by_id[cid]
+        path = row[1]
+        if row[4] == "evidence":
+            try:
+                evidence_id = json.loads(row[8]).get("document_id")
+            except (TypeError, ValueError, AttributeError):
+                evidence_id = None
+            if evidence_id:
+                path += "#" + str(evidence_id)
+        per_file.setdefault(path, []).append((scores[cid], cid))
     ranked = []
     for path, lst in per_file.items():
         lst.sort(key=lambda x: -x[0])
         ranked.append((lst[0][0], path, lst))
     ranked.sort(key=lambda x: -x[0])
     out = []
-    for sc, path, lst in ranked[:k]:
+    for sc, doc_key, lst in ranked[:k]:
+        path = by_id[lst[0][1]][1]
         parts, starts, ends = [], [], []
         for _s, cid in lst[:3]:
             r = by_id[cid]
@@ -677,18 +949,47 @@ def _search_unlocked(query: str, k: int = 6, kind: str | None = None,
         out.append({"path": path, "start": min(starts), "end": max(ends),
                     "kind": top[4], "heading": top[5] or "", "text": text,
                     "score": round(sc, 4), "sim": round(sim_by_id.get(lst[0][1], 0.0), 3),
-                    "n_chunks": len(parts)})
+                    "n_chunks": len(parts), **_result_metadata(top)})
     return out
 
 
+def _result_metadata(row) -> dict:
+    try:
+        meta = json.loads(row[8]) if row[8] else {}
+    except (TypeError, ValueError):
+        meta = {}
+    base = _corpus_metadata().get(row[1], {})
+    merged = {**base, **meta}
+    return {"title": merged.get("title"), "document_id": merged.get("document_id"),
+            "domain": merged.get("domain"), "status": merged.get("status"),
+            "confidence": merged.get("confidence"),
+            "game_version": merged.get("game_version", merged.get("ver", [])),
+            "source": merged.get("src", merged.get("source")),
+            "content_hash": merged.get("content_hash") or row[9]}
+
+
 def search(query: str, k: int = 6, kind: str | None = None,
-           rerank: bool = False, candidates: int | None = None) -> list[dict]:
+           rerank: bool = False, candidates: int | None = None, *,
+           scope: str = "knowledge", version: str | None = None,
+           domain: str | None = None, status: str | None = None,
+           mode: str | None = None) -> list[dict]:
+    if kind == "code":
+        # Backward-compatible CLI path, now backed by the independent Python
+        # AST repository index instead of the Knowledge DB.
+        import repo_index
+        return repo_index.search(query, k=k, root=ROOT)
     from mlog_resource_scheduler import SCHEDULER
     request = _knowledge_request("read", timeout=30)
+    if mode is not None and mode not in ("hybrid", "dense", "sparse"):
+        raise ValueError("mode must be hybrid, dense or sparse")
     if SCHEDULER.owns_current_resource("knowledge", request.resource_id):
-        return _search_unlocked(query, k, kind, rerank, candidates)
+        return _search_unlocked(query, k, kind, rerank, candidates,
+                                scope=scope, version=version, domain=domain, status=status,
+                                mode=mode)
     with SCHEDULER.hold(request):
-        return _search_unlocked(query, k, kind, rerank, candidates)
+        return _search_unlocked(query, k, kind, rerank, candidates,
+                                scope=scope, version=version, domain=domain, status=status,
+                                mode=mode)
 
 
 def _format(results: list[dict]) -> str:
@@ -760,11 +1061,16 @@ def serve() -> None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("build")
+    bp = sub.add_parser("build")
+    bp.add_argument("--output", type=Path, default=None,
+                    help="staging database path (defaults to out/_kb/staging/kb.sqlite3)")
     sp = sub.add_parser("search")
     sp.add_argument("query")
     sp.add_argument("-k", type=int, default=6)
     sp.add_argument("--kind", choices=["doc", "data", "code"])
+    sp.add_argument("--version", help="filter knowledge by game version")
+    sp.add_argument("--domain", help="filter knowledge by domain")
+    sp.add_argument("--status", help="filter knowledge by document status")
     sp.add_argument("--rerank", action="store_true",
                     help="cross-encoder rerank (off by default: bge-reranker-base is weak on short Chinese queries)")
     sub.add_parser("serve")
@@ -772,7 +1078,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     if args.cmd == "build":
-        build()
+        build(output=args.output)
         return 0
     if args.cmd == "serve":
         serve()
@@ -787,11 +1093,17 @@ def main(argv: list[str] | None = None) -> int:
             kinds = dict(cx.execute("select kind, count(*) from chunks group by kind").fetchall())
             files_by_kind = {k: cx.execute("select count(distinct path) from chunks where kind=?",
                                            (k,)).fetchone()[0] for k in kinds}
+            try:
+                metadata = dict(cx.execute("select key, value from index_meta"))
+            except sqlite3.OperationalError:
+                metadata = {"schema": "legacy", "provenance": "unavailable"}
         print(json.dumps({"chunks": n, "files": files, "kinds": kinds,
                           "files_by_kind": files_by_kind,
-                          "data_tables": files_by_kind.get("data", 0)}, ensure_ascii=False))
+                          "data_tables": files_by_kind.get("data", 0),
+                          "index_meta": metadata}, ensure_ascii=False))
         return 0
-    res = search(args.query, args.k, args.kind, rerank=args.rerank)
+    res = search(args.query, args.k, args.kind, rerank=args.rerank,
+                 version=args.version, domain=args.domain, status=args.status)
     print(_format(res))
     # 默认只检索 knowledge/：像「Server abspath」「mirror 同步」这类问工具实现的问题，
     # 在这个档下最高余弦也只有 0.4 上下，返回的全是近义词邻居 —— 与其让人以为库里没写，
@@ -799,8 +1111,8 @@ def main(argv: list[str] | None = None) -> int:
     if ONLY_KNOWLEDGE and not args.kind:
         top = max((r.get("sim", 0.0) for r in res), default=0.0)
         if top < 0.45:
-            print("  (hint: 默认只检索 knowledge/；问工具实现或某篇文档请加 --kind code|doc，"
-                  "或设 KB_ONLY_KNOWLEDGE=0 放开全库)", file=sys.stderr)
+            print("  (hint: 默认只检索 knowledge/；问 Python 实现请用独立的 --kind code，"
+                  "外部技术文档可用 --kind doc)", file=sys.stderr)
     return 0
 
 

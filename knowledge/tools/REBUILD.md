@@ -1,7 +1,7 @@
 # REBUILD.md — production library rebuild and publish (three lines of commands)
 
 > Applies to: rebuilding the latest content of `knowledge/` into the production library `<repo>/out/_kb/kb.sqlite3` that MCP is currently serving.
-> The production library holds a handle via `mcp__kb__kb_search` (kb.py serve), so `kb.py build` **cannot** be run in place (build unlinks the file; Windows raises PermissionError [WinError 5], and measured once it wiped the library down to a 24KB empty DB).
+> Build always targets staging. Do not publish as part of ordinary content edits; publishing is an explicit reviewed operation. The active database is preserved until `publish_db.py` is run.
 
 ## 0. Preparation (one-time)
 ```powershell
@@ -13,7 +13,7 @@ $env:KB_LIBS = "$R\out\_kblibs311"; $env:KB_MODELS = "$R\out\_kbmodels"
 
 ## 1. Build into a temporary directory (production library untouched)
 ```powershell
-$env:KB_DIR = "$W\_kb_build"; & $py "$R\knowledge\tools\kb.py" build
+& $py "$R\tools\kb.py" build --output "$W\_kb_build\kb.sqlite3"
 ```
 Expected output looks like `{"chunks": N, "files": M, "data_tables": 10}`, taking 50–90s (embedding included).
 

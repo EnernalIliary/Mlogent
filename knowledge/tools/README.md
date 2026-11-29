@@ -59,32 +59,17 @@ Checks and error codes
 The gate scans only *.md under the 01..08 domain directories; root contract documents (KB.md / CONVENTIONS.md / VERSION.md / README.md) are not involved.
 The number check skips lines inside fenced code blocks (numbers in mlog samples are not declarations).
 
-## 3. Rebuild the retrieval library kb.sqlite3
+## 3. Build and query the retrieval library
 
-    python tools/kb.py build       # needs out/_kblibs311(py<3.12) or out/_kblibs, plus out/_kbmodels
+    python tools/kb.py build [--output <staging path>]
     python tools/kb.py stats
     python tools/kb.py search "conveyor items/s" -k 6
-    python tools/kb.py serve       # MCP(stdio), exposes kb_search
 
-Corpus = the original fixed document list (README, Logic/, mindustry-blueprint/, the assertion table and verification record (断言表 / 验证记录), and so on)
-+ (docs/游戏速查/*.md) + tools/*.py + tests/run_tests.py
-**+ the whole knowledge/ library**: knowledge/**/*.md articles, entry summaries from knowledge/00-data/*.json, KB.md/CONVENTIONS.md/VERSION.md.
+`tools/kb.py` is the canonical implementation. `knowledge/tools/kb.py` is a compatibility entry point only. The default build target is `out/_kb/staging/kb.sqlite3`; building over the active `out/_kb/kb.sqlite3` is refused. Build dependencies are the local embedding libraries and cached model under `out/_kblibs*` / `out/_kbmodels`.
 
-### Wiring (important)
+Knowledge corpus is the allowlisted set from `knowledge/index.json`, the root knowledge contracts and glossary, generated summaries for `knowledge/00-data/*.json`, line-level accepted evidence from `knowledge/08-evidence/claims.jsonl`, and a small explicit list of reviewed repository documents. Python and test source are excluded. `--kind code` uses the separate Python AST repository index.
 
-tools/kb.py in the repo must be replaced with the knowledge-aware version (this directory's kb.py is that version, and kb.diff is the full diff against the old one):
-
-    copy knowledge\tools\kb.py   tools\kb.py
-    copy knowledge\tools\kb.diff (archive copy, optional)
-
-Then rebuild the DB (build deletes the old library first, so **back it up before rebuilding**: out/_kb/kb.sqlite3 → kb.sqlite3.bak):
-
-    copy out\_kb\kb.sqlite3 out\_kb\kb.sqlite3.bak
-    python tools\kb.py build
-    python tools\kb.py stats          # chunks / files / data_tables
-
-On the MCP side (mcp__kb__kb_search) the profile's mcp config starts python tools/kb.py serve; every query opens a fresh sqlite connection,
-so **no service restart is needed after a DB rebuild** as long as the process uses the same out/_kb/kb.sqlite3.
+To publish, review the staging index and use `knowledge/tools/publish_db.py` per `REBUILD.md`. It validates the index, keeps a SQLite Backup API rollback copy, and restores on failure. Do not rebuild directly over the active database. The MCP runtime reports which search mode it actually used and falls back when local embedding dependencies are unavailable.
 
 ### Environment variables
 
@@ -96,10 +81,7 @@ so **no service restart is needed after a DB rebuild** as long as the process us
 | KB_LIBS | out/_kblibs311 (when py<3.12) else out/_kblibs | fastembed/numpy directory |
 | KB_MODELS | out/_kbmodels | bge-small-zh-v1.5 / bge-reranker-base weight cache |
 
-Changes against the old version: DOC_FILES gains 3 contract documents; new _knowledge_files() (recurses knowledge/**/*.md, excluding tools/ and 00-data/),
-_data_summaries() (compresses each 00-data record to one line, ingested with kind=data), _rel() (paths normalised to repo-relative);
---kind gains data; stats gains data_tables; new KB_ROOT/KB_KNOWLEDGE environment variables (default behaviour matches the old version).
-The embedding, RRF fusion and MCP protocol logic are unchanged.
+The runtime stores per-chunk source metadata and SHA-256, plus an `index_meta` provenance record (schema, chunker, embedding model/dimensions, corpus manifest, Git revision and source dirty state). Dense and sparse retrieval apply scope/version/domain/status filters before candidate truncation. `stats` reports provenance when the active DB has the new schema and identifies a legacy DB otherwise. Publishing refuses a staging DB built from an uncommitted source worktree. The compatibility module under `knowledge/tools` imports the canonical `tools/kb.py`; it contains no second implementation.
 
 ## 4. Number audit (article vs 00-data)
 
@@ -130,7 +112,7 @@ Outputs top1/top3/topk hit rates, per-question p50/p90 latency (the model is war
 - The real scale is larger than the report: the 120 reported entries are the folded figure of "first 5 per article + another N lines", which expands to ≈**382 lines**, and the line-by-line full count (skipping tables/code blocks) is **1024 lines**; the bulk is source line numbers and example values, so **do not backfill [src:] line by line**.
 - To cut the noise, add the "## Numbers" and "## Rules / formulas" sections (≈46 lines) and give tables a "Source" column (check_kb exempts any table with a source column entirely).
 
-**Weighted evidence (a deterministic 20-question sample, question set frozen)**: after knowledge/ articles ×1.25 and tools//tests/ ×0.8 (applied at query time in kb.py, switchable off with KB_KNOWLEDGE_BOOST / KB_CODE_PENALTY), anchor-A top1 went **9/20 → 14/20 (45% → 70%)**, top3 12→15, and **top1 landing outside knowledge/ 10/20 → 1/20**, with p50 unchanged (~230ms). This is the combined payoff of the two variables "articles doubled + path weighting", and it is fixed in kb.py as the release baseline.
+The previous weighting benchmark measured a mixed code-and-knowledge corpus and is not directly comparable to the isolated Knowledge Runtime. Use the Phase 2.3-A Golden Dataset and report in `docs/Phase2.3-A知识检索质量报告.md` for this runtime baseline; do not treat its 26 hand-curated questions as a production accuracy claim.
 
 ## Common pitfalls
 
