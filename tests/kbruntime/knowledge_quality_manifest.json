@@ -2,8 +2,8 @@
   "schema": "knowledge-quality-dataset-manifest/v1",
   "dataset_version": "pilot-0.5.0",
   "status": "pilot_incomplete",
-  "source_revision": "47969b3b71f84edbf1a882ce886f68e88536c19a",
-  "source_worktree_dirty": true,
+  "source_revision": "1cbacfea1f146861403bafc2b705e8361a30378c",
+  "source_worktree_dirty": false,
   "source_gold_sha256": "56a5df33e66262a2a67d443d02e01c68e54f544aec7f4c4454caba38d9e8352b",
   "labels_sha256": "e2ab436ae5e42d96dd70da9406221c973c6a50f1fd9bf3bf3579c69f022a91fb",
   "candidate_pool_sha256": "6a6a27601e78940ffe3c8c2273ddcf10ea674e4eacef30acda1efa6611b6267f",
@@ -142,8 +142,7 @@
     "241 candidate records lack a final ledger disposition.",
     "1 candidate source references are missing from the worktree.",
     "Some labeled records still need explicit Knowledge evidence version/environment adjudication.",
-    "Historical review timestamps are missing and must be captured during final single-reviewer adjudication.",
-    "Source inputs are not committed in a clean Git revision."
+    "Historical review timestamps are missing and must be captured during final single-reviewer adjudication."
   ],
   "threshold_calibration_permitted": false
 }
