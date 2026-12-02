@@ -670,3 +670,30 @@ Validation 当前共有 answerable 76、unsupported 20、ambiguous 11，共 107 
 - Validation 的样本总数、answerable 与 unsupported 已超过最低门槛；ambiguous 为 12/20，仍差 8 条。复核剩余题目时没有找到另外 8 条能由 Knowledge 证据成立的真实歧义，不以知识缺失或源码问题冒充歧义。
 - Calibration 仍为 37/100，类别缺口为 answerable 2、unsupported 11、ambiguous 10；本批完成后将继续其独立数据批次。
 - 本批尚待独立提交，并在数据提交后单独刷新 Knowledge Quality Manifest 与 Repo Manifest。Manifest 仍不得冻结，B2、正式拒答阈值及 MCP 默认行为继续保持未启动/未修改。
+
+
+### 2026-12-02 批次：Calibration 执行语义、世界指令与方块数据候选
+
+本批完成 63 条 Calibration Knowledge 主标注：`answerable` 41、`unsupported` 18、`ambiguous` 4。每条均核对固定 Knowledge 快照 `47969b3b71f84edbf1a882ce886f68e88536c19a`（Corpus SHA-256 `ba04fdff967080f0236fc967dc86c752ded693cc384aac155d30479883c66e14`），审核人 `reviewer-01`，时间 `2026-12-02T15:47:44Z`。答案只使用活动 Knowledge 正文/结构化数据证据；候选源码锚点保留在独立 `source_refs`，没有作为 Knowledge 证据。未改动冻结题库、Knowledge 语料、MCP 默认行为或阈值策略。
+
+| Knowledge 标签 | 本批数量 | 题号 |
+| --- | ---: | --- |
+| `answerable` | 41 | BENCH.0002, BENCH.0003, BENCH.0005, BENCH.0011, BENCH.0013, BENCH.0039, BENCH.0042, BENCH.0044, BENCH.0045, BENCH.0064, BENCH.0065, BENCH.0068, BENCH.0071, BENCH.0072, BENCH.0075, BENCH.0080, BENCH.0089, BENCH.0090, BENCH.0101, BENCH.0108, BENCH.0114, BENCH.0116, BENCH.0122, BENCH.0130, BENCH.0134, BENCH.0135, BENCH.0136, BENCH.0141, BENCH.0146, BENCH.0147, BENCH.0182, BENCH.0183, BENCH.0184, BENCH.0190, BENCH.0200, BENCH.0207, BENCH.0208, BENCH.0209, BENCH.0210, BENCH.0213, BENCH.0229 |
+| `unsupported` | 18 | BENCH.0035, BENCH.0037, BENCH.0131, BENCH.0132, BENCH.0133, BENCH.0138, BENCH.0140, BENCH.0149, BENCH.0205, BENCH.0215, BENCH.0218, BENCH.0219, BENCH.0226, BENCH.0237, BENCH.0238, BENCH.0245, BENCH.0247, BENCH.0263 |
+| `ambiguous` | 4 | BENCH.0021, BENCH.0024, BENCH.0177, BENCH.0186 |
+
+4 条歧义均来自题面缺少必要限定：BENCH.0021 没说明 `print` 调用还是消息块可见输出（代码没有 `printflush`）；BENCH.0024 未说明从新处理器的初始加载 tick 起算还是从已加载程序开始计时；BENCH.0177 未指定处理器类型而各类型默认 ipt 不同；BENCH.0186 未指定处理器类型而各类型连接范围不同。没有把普通知识缺失改贴成 `ambiguous`。
+
+本批发现并保留 3 条候选答案与 Knowledge 证据冲突：BENCH.0136 的 status `clear` 语义、BENCH.0147 的 spawnwave 首参（知识示例支持 x 坐标）、BENCH.0183 的 `maxInstructionScale` 含义。它们仍可标为 Knowledge `answerable`，因为固定语料支持纠正后的答案；冲突已分别写入 `historical_conflict_record`，不静默覆盖基准。新增 BENCH.0229 由 W03 明确支持 `ConsumePower.usage` 为每 tick 功率单位，使用 Knowledge-scope Hybrid Top-5 实际检索。
+
+另外，BENCH.0297 在候选池中属于 Validation，本批没有把它误计入 Calibration，也没有改动其待审状态。BENCH.0147 的活动 Knowledge 正文是坐标语义与 `spawnwave x y 0` 示例，因此采用题库候选答案以外的知识纠正答案，并保留冲突记录。
+
+#### 本批结束后的真实分布
+
+| Split | `answerable` | `unsupported` | `ambiguous` | 已标注 | 主要剩余类别缺口 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Calibration | 59 | 27 | 14 | 100 | `ambiguous` 还差 6 |
+| Validation | 88 | 20 | 12 | 120 | `ambiguous` 还差 8 |
+| **合计** | **147** | **47** | **26** | **220** | 两个 split 的 ambiguous 均未达 20 |
+
+本轮 Calibration 净增 63 条 Knowledge 标签；连同此前 Validation 批次，本轮总计新增 76 条标签。当前审核账本 237 条，候选池尚有 63 条无账本终态。Manifest 冻结仍受 Calibration/Validation 的 `ambiguous` 最低数量、63 条未裁决候选及历史审核时间缺失阻塞；不能启动 B2、阈值生成或 MCP 默认行为调整。
