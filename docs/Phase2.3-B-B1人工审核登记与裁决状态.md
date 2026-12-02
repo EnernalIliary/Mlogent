@@ -472,3 +472,54 @@ Manifest 仍应为 `pilot_incomplete`；冻结、B2 阈值校准与 MCP 默认�
 | Validation | 40 | 15 | 3 | 58 | 42 |
 
 Calibration 的类别最低数量缺口为 29 条（还需 4 条 `answerable`、12 条 `unsupported`、13 条 `ambiguous`）；Validation 缺口为 22 条（还需 5 条 `unsupported`、17 条 `ambiguous`）。两个 Split 达到总量 100 还差 111 条有效标注。当前候选数量充足与否不改变证据门槛，仍需按事实组审核，并继续优先寻找 Validation 中真实的 `unsupported` 和 `ambiguous` 样本。Manifest 保持 `pilot_incomplete`，B2 阈值校准与 MCP 默认行为变更继续禁止。
+
+
+## 2026-12-02 批次：逻辑指令、输出与绘图题
+
+本批以活动 Knowledge 索引为 Knowledge 标签的唯一依据，固定绑定 revision 47969b3b71f84edbf1a882ce886f68e88536c19a、Corpus SHA-256 ba04fdff967080f0236fc967dc86c752ded693cc384aac155d30479883c66e14。源码核验仍只记入独立来源证据，不替代 Knowledge 证据。没有冻结数据集、启动 B2 或修改 MCP 默认行为。
+
+### 本批裁决
+
+| 题目 | Split | Knowledge 标签 | 裁决摘要 |
+| --- | --- | --- | --- |
+| BENCH.0054 | Calibration | answerable | M03 直接说明 equal 的绝对误差阈值为严格小于 0.000001；Hybrid 检索 rank 2。 |
+| BENCH.0056 | Validation | unsupported | select 的最低 build 仅见于标记 U/未验证的主张，不能作为充分 Knowledge 证据。 |
+| BENCH.0070 | Validation | unsupported | 活动语料没有支持任意未知 jump 运算符回退行为的证据；源码判断保持独立。 |
+| BENCH.0079 | Calibration | ambiguous | cell1 是编辑器初始占位目标，不是运行时自动选择的方块；题目没有区分编辑器字段和执行目标。 |
+| BENCH.0100 | Calibration | unsupported | M06 提及 sync，但未说明变量向网络客户端复制及权限要求；源码语义不充当 Knowledge 证据。 |
+| BENCH.0106 | Calibration | ambiguous | message1 是编辑器初始目标；题目没有区分编辑器默认值与运行时目标。 |
+| BENCH.0107 | Calibration | ambiguous | display1 是编辑器初始目标；题目没有区分编辑器默认值与运行时目标。 |
+| BENCH.0109 | Validation | unsupported | 活动语料没有给出接近整数的浮点数打印格式规则；源码行为不替代 Knowledge 证据。 |
+| BENCH.0113 | Validation | answerable | 已索引 claims.jsonl 第 5 行有通过的 null 输出主张；该证据存在，但没有进入本次 Hybrid Top-5。 |
+| BENCH.0124 | Validation | ambiguous | “draw 语句数量”没有说明是否把 draw color 也计入，还是只计算几何绘制指令。 |
+| BENCH.0150 | Validation | 重复关系 | 与 BENCH.0097 同问 query 返回的 Seq 元素读取；保留记录但不重复计入 Knowledge 标签。 |
+| BENCH.0185 | Validation | unsupported | E01 记载指令上限，但活动语料没有解释 Java static 修饰符及共享字段修改范围。 |
+| BENCH.0201 | Calibration | answerable | W01 直接说明 tools/block_attrs.json 的 blocks 子树有 253 项；Hybrid rank 1。 |
+
+instructions.json 虽存在于仓库，但没有进入 knowledge/index.json 或活动 SQLite 索引，本批没有把它当作 Knowledge 证据。对 BENCH.0113，明确区分“语料中存在支持证据”和“当前检索器没有在 Top-5 找到证据”。
+
+### 批次后数据状态
+
+| Split | answerable | unsupported | ambiguous | 已标注 |
+| --- | ---: | ---: | ---: | ---: |
+| Calibration | 18 | 9 | 10 | 37 |
+| Validation | 41 | 19 | 4 | 64 |
+| 合计 | 59 | 28 | 14 | 101 |
+
+- 审核账本：129 条；其中 101 条具有 Knowledge 标签。
+- Validation 剩余类别缺口：unsupported 1、ambiguous 16。
+- Calibration 剩余类别缺口：answerable 2、unsupported 11、ambiguous 10。
+- 两个 Split 达到各自 100 条样本总量仍差 99 条；按标签最低配额合计仍差 40 条。两种缺口口径不同。
+- 候选池仍为 300 条，分区为 Calibration 151、Validation 149；未审核候选 171 条。
+- 将 15 条候选按语义拆为 10 个 fact group 后，共 80 个候选 fact group；跨 Split fact group 为 0。
+- 所有标签都绑定上述固定 Knowledge 快照；system_answerability 仍未标注。BENCH.0150 只记录重复关系，不另计标签。
+- Manifest 保持 pilot_incomplete；阈值校准仍不允许启动。
+
+本批质量门禁测试 test_knowledge_quality_gates.py：5/5 通过。Knowledge Runtime 完整回归和 Repo Manifest 检查在本批结束前另行记录。
+
+### 回归补记
+
+- Knowledge Quality 门禁：5/5 通过。
+- Knowledge Runtime 完整回归：18/18 通过。
+- Repo Manifest：389 项匹配；diff --check 通过。
+- 完整回归中的既有 DeprecationWarning 来自 knowledge/tools/check_en.py:28，不影响测试结果。
