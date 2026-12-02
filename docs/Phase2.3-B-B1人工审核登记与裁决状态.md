@@ -574,3 +574,44 @@ BENCH.0018 与仍待审核的 BENCH.0189 已按执行轮次吞吐关系归为同
 - Calibration 与 Validation 分布保持在上表，threshold_calibration_permitted=false，manifest_frozen=false。
 - 快照统计中的 115 条标签全部绑定 Knowledge revision 47969b3b71f84edbf1a882ce886f68e88536c19a。
 - Repo Manifest 随后刷新为 389 项；刷新后校验结果将在提交 Manifest 前复核。
+
+
+## 2026-12-02 第三批：执行、规则与方块边界候选
+
+本批按固定 Knowledge 快照完成 17 条候选的证据裁决：更新既有 BENCH.0001，并新增 BENCH.0014、0127、0129、0139、0189、0191、0193、0194、0195、0198、0203、0204、0220、0239、0256、0279 共 16 条账本记录。源码候选只保留为后续 System 路线材料，没有替代 Knowledge 标签。
+
+快照：Knowledge revision `47969b3b71f84edbf1a882ce886f68e88536c19a`；Corpus SHA-256 `ba04fdff967080f0236fc967dc86c752ded693cc384aac155d30479883c66e14`；索引 `out/_kb/kb.sqlite3`；版本范围 `v159.3_src + v160.7_rt`。所有新标签采用单审核者制度，System Answerability 未标注。
+
+### 本批处置
+
+| 处置 | 题目 | 证据与裁决 |
+| --- | --- | --- |
+| answerable | BENCH.0001、0127、0129、0139、0189、0191、0193、0194、0198、0203、0204、0239、0256、0279 | 活动 Knowledge 正文或数据文档直接支持；其中 .0001、.0191、.0256 的直接证据存在于语料，但本次 Hybrid Top-5 未命中。检索失败单独记录，没有据此改成 unsupported。 |
+| unsupported | BENCH.0014 | M04 的参数/输出槽表未给出 `op` 的结果槽映射，E02 只有 `op` 示例；工具侧 `instr_semantics.json` 不属于活动 Knowledge 证据。Top-5 命中的是部分上下文，缺少直接 Knowledge 依据。 |
+| ambiguous | BENCH.0220 | W12 区分 `buildVisibility`、`placeablePlayer`、编辑器规则和处理器权限。题目未说明“玩家无法建造”指菜单隐藏、手动放置资格还是普通处理器权限，不能把这些概念压成一个无条件是/否结论。 |
+| 重复关系，不单独计标签 | BENCH.0195 → BENCH.0193 | 两题都测试 `wait` 是否立即让出当前 tick 余下预算；保留不同问法，由 .0193 承载一个 Knowledge 标签。 |
+
+### 证据要点
+
+- BENCH.0001 与 .0198 共享程序长度上限事实组：M01 说明程序上限 1000 条，并将其与每 tick 执行预算区分。
+- BENCH.0189 询问游戏 tick，并给出 1000 条和 `ipt=40`；在一次完整、无 yield 的直线遍历假设下是 25 tick，不推导 wall-clock 秒数。
+- BENCH.0191 的 M02 直接证据说明变量表属于单个 `LExecutor`，同名变量不会跨处理器共享；本次检索 Top-5 未命中该段。
+- BENCH.0127、.0129、.0139 分别由 M06 的 LogicRule 数量、MessageType 枚举和 setrule 规则表支持。
+- BENCH.0203、.0204 由 W01 支持：`tools/block_sizes.json` 有 446 项，`size` 表示 `size×size` 个 tile。
+- BENCH.0220 依据 W12 保留“建造性”范围歧义；447 个方块的 `placeablePlayer` 值、菜单可见性、编辑器规则和 privileged 处理器放置限制是不同概念。
+- BENCH.0239 由 CAMP-RULES 的 `solarMultiplier` 条目支持；BENCH.0256 由 W04 的 `gas=true` 语义支持，但该 W04 段未进入本次 Top-5；BENCH.0279 由 U06 的 70 条单位记录说明支持。
+
+### 本批后数据状态
+
+| Split | answerable | unsupported | ambiguous | 已标注 |
+| --- | ---: | ---: | ---: | ---: |
+| Calibration | 18 | 9 | 10 | 37 |
+| Validation | 67 | 20 | 7 | 94 |
+| 合计 | 85 | 29 | 17 | 131 |
+
+- 审核账本 160 条；300 条候选中 140 条尚无最终处置。
+- Calibration 尚差 answerable 2、unsupported 11、ambiguous 10，合计 63 条达到 100 条门槛。
+- Validation 已达 unsupported 最低数；总量尚差 6 条，ambiguous 尚差 13 条。没有为了填充 ambiguous 配额制造样本。
+- 候选 fact group 共 96 个，Calibration / Validation 之间仍为 0 个跨 Split 事实组。
+- Manifest 仍为 `pilot_incomplete`，`manifest_frozen=false`、`threshold_calibration_permitted=false`；本批没有启动 B2，也没有改 MCP 默认行为。
+- 回归结果：Knowledge Quality 门禁 5/5、Knowledge Runtime 18/18 通过；`build_quality_manifest.py` dry-run 校验 160 条账本记录并保持 `pilot_incomplete`，已标注 131 条、待审核候选 140 条。数据提交后将单独重建质量 Manifest 与 Repo Manifest。
