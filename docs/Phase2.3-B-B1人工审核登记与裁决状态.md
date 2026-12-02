@@ -387,3 +387,56 @@ BENCH.0175 是本批的知识内部冲突：M07 说 `ucontrol unbind` 后 `@unit
 | Validation | 37 | 12 | 3 | 52 | 48 |
 
 类别最低数量缺口没有因本批增加 answerable 而改变：Calibration 仍需 6 条 `answerable`、14 条 `unsupported`、13 条 `ambiguous`；Validation 仍需 8 条 `unsupported`、17 条 `ambiguous`。达到两个 Split 总量门槛还差 121 条有效标注。单位控制主题的候选现已全部裁决；Manifest 仍未冻结，阈值校准仍禁止。
+
+### 2026-12-02 批次：内建变量与作用域
+
+本批处理 4 条 Knowledge 题和 1 条重复题，全部属于 Validation，沿用单审核者裁决。活动 Knowledge 证据绑定 revision `47969b3b71f84edbf1a882ce886f68e88536c19a`、Corpus SHA-256 `ba04fdff967080f0236fc967dc86c752ded693cc384aac155d30479883c66e14`；实际查询为 Knowledge-scope Hybrid Top-5。源码核验固定到 Mindustry-Source v159.3 commit `58118440b981e4f96f75491ba776ca19e6c7ff18`。审核时间 `2026-12-02T09:53:25Z`。
+
+| 题目 | Knowledge 处置 | 裁决 |
+| --- | --- | --- |
+| BENCH.0026 | `answerable` / `conflicting` | E05、M02 记载列表长度为 34；但 JSON 把可写的 `@counter` 放进 `builtin_readonly_vars`，因此 34 是列表项数，不是准确的只读变量语义数。保留数据分类冲突。 |
+| BENCH.0036 | `answerable` | W11 直接说明 `@this` 是当前处理器的 `exec.build` 对象；源码独立确认。Hybrid Top-5 第 5 位召回 W11。 |
+| BENCH.0047 | 重复，不计标签 | 规范化问题与已裁决 BENCH.0175 完全相同；保留 `.0175` 为 canonical，候选答案附加文字差异不形成新问题。 |
+| BENCH.0049 | `unsupported` | Knowledge 仅说明 `@thisx/@thisy` 是 tile 值并给出注册锚点，没有明确它们表示当前处理器自身坐标；源码确认此语义，但不替代 Knowledge 证据。 |
+| BENCH.0050 | `answerable` / `conflicting` | Knowledge 明确 `@counter` 可写且是指令位置变量；同时生成数据把它列入只读组。按问题所问的可写特殊变量分类可回答，保留列表冲突。 |
+
+本批 4 条标签为 3 条 `answerable`、1 条 `unsupported`；重复题没有重复计入样本。`.0026` 的 34 项字面计数与实际只读语义已经拆开记录；`.0050` 的冲突与题目所问的可写分类分开记录。没有分配 `system_answerability`，也没有改动冻结问题或候选池。
+
+#### 本批结束后的真实数据状态
+
+| 指标 | 当前值 |
+| --- | ---: |
+| 候选池 | 300 |
+| 审核账本 | 114 |
+| Knowledge 正式标签 | 83 |
+| 尚无账本终态的候选 | 186：Calibration 107，Validation 79 |
+| 候选 Fact Group | 70 |
+| 候选 Split 数量 | Calibration 151，Validation 149 |
+
+| Split | `answerable` | `unsupported` | `ambiguous` | 已标注 | 达到 100 条还需 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Calibration | 14 | 6 | 7 | 27 | 73 |
+| Validation | 40 | 13 | 3 | 56 | 44 |
+
+类别最低数量缺口为 57 条：Calibration 还需 6 条 `answerable`、14 条 `unsupported`、13 条 `ambiguous`；Validation 还需 7 条 `unsupported`、17 条 `ambiguous`。达到两个 Split 总量 100 仍差 117 条有效标签。
+
+#### 当前未裁决候选主题分布
+
+| 主题 | Calibration | Validation | 合计 |
+| --- | ---: | ---: | ---: |
+| 电力与热 | 22 | 1 | 23 |
+| 世界交互 | 13 | 9 | 22 |
+| 控制流 | 9 | 11 | 20 |
+| 变量与作用域 | 7 | 10 | 17 |
+| 战斗与单位 | 7 | 10 | 17 |
+| 读写感知 | 7 | 11 | 18 |
+| 方块与锚点 | 13 | 3 | 16 |
+| 性能限制 | 9 | 7 | 16 |
+| 绘制文本 | 5 | 11 | 16 |
+| 执行模型 | 9 | 5 | 14 |
+| 液体与物流 | 6 | 1 | 7 |
+| **合计** | **107** | **79** | **186** |
+
+当前 Validation 的 `answerable` 已达到数量门槛，审核优先级应转向真实存在的 `unsupported` 与 `ambiguous` 候选；Calibration 仍需补充三个类别。优先按事实组处理 Validation 的控制流、读写感知、绘制文本及变量语义题，再按证据质量选择 Calibration 的电力与热、世界交互、方块与锚点组。主题计数只用于排队，不用于预设标签。
+
+Manifest 仍应为 `pilot_incomplete`；冻结、B2 阈值校准与 MCP 默认拒答变更继续禁止。58 条历史审核时间缺失保持原样；未跟踪的 Semantic Core 审计文档和 Mindustry-Source 无关改动均未纳入或修改。
