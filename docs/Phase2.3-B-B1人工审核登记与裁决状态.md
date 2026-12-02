@@ -160,3 +160,58 @@ BENCH.0290 的源码范围原先指向 `speed` 字段，已更正为 `UnitType.j
 5. 解决事实主题分组、重复题与 canonical 关系的跨 split 检查后，冻结最终数据集版本、样本摘要和 Manifest。
 
 本阶段不调整 MCP 默认行为，不进行阈值校准。
+
+## 2026-12-02 批次：Mlog 执行语义候选
+
+本批只复核了活动知识库能否回答候选问题，并将源码事实单独保存；没有修改冻结题库、Knowledge 文档或 MCP 行为。审核人仍为 `reviewer-01`，审核时间为 `2026-12-02T08:20:18Z`。源码事实固定到 Mindustry-Source v159.3 commit `58118440b981e4f96f75491ba776ca19e6c7ff18`；Knowledge 证据固定到活动索引 revision `47969b3b71f84edbf1a882ce886f68e88536c19a`、Corpus SHA-256 `ba04fdff967080f0236fc967dc86c752ded693cc384aac155d30479883c66e14`。
+
+| 题目 | 最终 Knowledge 标签 | 裁决 |
+| --- | --- | --- |
+| BENCH.0010 | `answerable` | E04 第 23–41 行明确说明 `wait` 参数使用秒；精确查询 Top-5 命中 E04。标注只覆盖单位，不保证服务器卡顿时的实际墙钟延时。 |
+| BENCH.0043 | `answerable` | M01 第 51–69 行与 E05 第 110–118 行分别支持 `@ipt` 的每 tick 指令预算和 `@counter` 的指令数组索引。具体 `@ipt` 值可能因处理器及 `setrate` 改变。 |
+| BENCH.0008 | `unsupported` | 重审后将原 `answerable` 改为 `unsupported`，旧裁决、旧证据和旧时间戳保存在 `adjudication_history`。题目问 `end` 执行后的精确中间值；活动知识只写了归一化后的回到 0，没有写 `EndI.run` 后的 `instructions.length`。源码显示后续 `runOnce` 才归一化；预算允许时可在同一 tick 继续。 |
+| BENCH.0059 | `answerable` | M03 第 84–90 行和 E04 第 72–78 行足以回答高层区别：`end` 使程序循环，`stop` 停止等待外部恢复。该题 Hybrid Top-5 未取回这两段，记录为检索失败但语料证据存在。候选答案声称必定“下个 tick”重启；源码中的执行循环允许预算足够时同 tick 重启，因此已记录来源冲突，不能把候选答案当作无条件金标。 |
+
+这两条 `end` 题目前同属 Calibration 的 `FACT-END-STOP-COUNTER-SEMANTICS` 事实组，未跨 Split。活动知识的 `end` 描述适合回答宏观控制流，但不足以回答精确的 `@counter` 中间值；这是后续 Corpus Completion 的知识修订候选，本 B1 批次不改语料。
+
+本批将 BENCH.0010 与 BENCH.0043 从按来源文件形成的宽泛 `source-set` 组改为 `FACT-WAIT-ARGUMENT-UNIT` 与 `FACT-IPT-COUNTER-ROLE`。候选池其余历史 `source-set` 分组仍待最终按事实语义复查；Manifest 的现有同组跨 Split 门禁通过，不等于完整人工语义泄漏审查已经完成。
+
+### 当前数据计数
+
+| 指标 | 当前值 |
+| --- | ---: |
+| 候选池 | 300 |
+| 审核账本 | 85 |
+| Knowledge 正式标签 | 55 |
+| 尚无账本终态的候选 | 215：Calibration 114，Validation 101 |
+| 事实组数 | 69 |
+
+| Split | `answerable` | `unsupported` | `ambiguous` | 已标注 | 达到 100 条还需 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Calibration | 11 | 5 | 3 | 19 | 81 |
+| Validation | 21 | 12 | 3 | 36 | 64 |
+
+总样本量缺口为 145 条，类别最低数量缺口为 66 条；二者口径不同。Calibration 仍需 9 条 `answerable`、15 条 `unsupported`、17 条 `ambiguous`；Validation 仍需 8 条 `unsupported`、17 条 `ambiguous`。不得为了填数制造标签。
+
+### 未裁决候选主题
+
+以下数量按当前未出现在账本中的 215 条候选统计：
+
+| 主题 | Calibration | Validation |
+| --- | ---: | ---: |
+| 电力与热 | 22 | 1 |
+| 方块与锚点 | 13 | 3 |
+| 世界交互 | 13 | 9 |
+| 单位控制 | 7 | 17 |
+| 变量与作用域 | 7 | 15 |
+| 性能限制 | 9 | 7 |
+| 战斗与单位 | 7 | 10 |
+| 执行模型 | 9 | 5 |
+| 控制流 | 9 | 11 |
+| 绘制文本 | 5 | 11 |
+| 读写感知 | 7 | 11 |
+| 液体与物流 | 6 | 1 |
+
+优先审查 Validation 中的单位控制、变量作用域、控制流、绘制文本和读写感知候选，寻找真实的条件缺失与证据缺口；Calibration 可继续从电力与热、方块与锚点、世界交互及执行模型中补足。主题仅用于安排审核顺序，最终类别必须依据活动 Knowledge 证据确定。
+
+Manifest 仍为 `pilot_incomplete`，阈值校准仍被禁止。现有 freeze blockers 是类别及总量不足、215 条候选未裁决、58 条历史审核时间缺失，以及工作树尚未提交。单审核者制度不把旧历史时间补写成当前时间；本批两条新记录和两条重审记录均保存了实际复核时间。
