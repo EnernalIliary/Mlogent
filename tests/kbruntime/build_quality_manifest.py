@@ -138,7 +138,20 @@ def build(*, freeze: bool = False) -> dict:
         candidate_reviews[row.get("review_status", "missing")] += 1
         for source in row.get("source_evidence_candidates", []):
             source_path = ROOT / source.get("path", "")
-            if not source_path.is_file():
+            source_range = source.get("range", {})
+            if source_range.get("type") == "directory_inventory":
+                inventory = source.get("inventory", {})
+                glob = inventory.get("glob")
+                entries = sorted(item.name for item in source_path.glob(glob or "*")
+                                 if source_path.is_dir() and item.is_file()) if source_path.is_dir() else []
+                inventory_digest = hashlib.sha256("\n".join(entries).encode("utf-8")).hexdigest()
+                if (not source_path.is_dir() or not glob or entries != inventory.get("entries")
+                        or len(entries) != inventory.get("count")
+                        or inventory_digest != inventory.get("sha256")):
+                    missing_candidate_sources += 1
+                else:
+                    validate_line_anchor(source_path, source, row["id"])
+            elif not source_path.is_file():
                 missing_candidate_sources += 1
             else:
                 validate_line_anchor(source_path, source, row["id"])
@@ -165,6 +178,8 @@ def build(*, freeze: bool = False) -> dict:
     reviewer_ids = Counter()
     review_timestamp_statuses = Counter()
     labeled_version_environment_statuses = Counter()
+    knowledge_snapshot_revisions = Counter()
+    knowledge_snapshot_digests = Counter()
     ledger_split_label_counts = Counter()
     for row in review_ledger:
         ident = row.get("id")
@@ -234,7 +249,16 @@ def build(*, freeze: bool = False) -> dict:
             version_scope = row.get("version_scope", {})
             knowledge_version = (version_scope.get("knowledge_evidence_version") or
                                 knowledge_review.get("version_basis"))
-            if context.get("verified") is True and knowledge_version and version_scope.get("status") != "not_yet_assessed":
+            corpus_snapshot = row.get("knowledge_corpus_snapshot", {})
+            snapshot_pinned = bool(corpus_snapshot.get("source_revision") and
+                                   corpus_snapshot.get("corpus_sha256") and
+                                   corpus_snapshot.get("scope") == "knowledge")
+            if snapshot_pinned:
+                knowledge_snapshot_revisions[corpus_snapshot["source_revision"]] += 1
+                knowledge_snapshot_digests[corpus_snapshot["corpus_sha256"]] += 1
+            if (context.get("verified") is True and
+                    (knowledge_version or snapshot_pinned) and
+                    version_scope.get("status") not in {None, "not_yet_assessed"}):
                 labeled_version_environment_statuses["checked"] += 1
             else:
                 labeled_version_environment_statuses["needs_review"] += 1
@@ -310,7 +334,9 @@ def build(*, freeze: bool = False) -> dict:
         for item in row.get("evidence_refs", []):
             evidence_version = item.get("game_version")
             knowledge_version = (row.get("version_scope") or {}).get("knowledge_evidence_version")
-            if evidence_version and knowledge_version and evidence_version != knowledge_version:
+            evidence_versions = {part.strip() for part in str(evidence_version or "").split("+") if part.strip()}
+            reviewed_versions = {part.strip() for part in str(knowledge_version or "").split("+") if part.strip()}
+            if evidence_versions and reviewed_versions and not evidence_versions.issubset(reviewed_versions):
                 raise ValueError("Knowledge evidence version conflicts with version_scope: " + str(ident))
         if row.get("evidence_status") == "conflicting" and not isinstance(row.get("historical_conflict_record"), dict):
             raise ValueError("conflicting evidence requires an explicit conflict record: " + str(ident))
@@ -382,6 +408,7 @@ def build(*, freeze: bool = False) -> dict:
         "review_candidate_with_knowledge_source_citation": candidate_with_source_citation,
         "review_candidate_with_exact_answer_text_in_citing_doc": candidate_with_exact_answer_doc,
         "curator_review_ledger_count": len(review_ledger),
+        "curator_review_ledger_sha256": digest(REVIEW_LEDGER) if REVIEW_LEDGER.is_file() else None,
         "curator_review_disposition_counts": dict(sorted(review_dispositions.items())),
         "curator_review_evidence_status_counts": dict(sorted(evidence_statuses.items())),
         "curator_review_queue_counts": dict(sorted(triage_queues.items())),
@@ -409,6 +436,8 @@ def build(*, freeze: bool = False) -> dict:
             "inter_rater_reliability": "not_applicable",
         },
         "curator_review_labeled_version_environment_status_counts": dict(sorted(labeled_version_environment_statuses.items())),
+        "curator_review_knowledge_corpus_snapshot_revision_counts": dict(sorted(knowledge_snapshot_revisions.items())),
+        "curator_review_knowledge_corpus_snapshot_sha256_counts": dict(sorted(knowledge_snapshot_digests.items())),
         "inherited_pilot_primary_status_counts": dict(sorted(pilot_review_statuses.items())),
         "curator_review_split_label_counts": {
             split_name: dict(sorted((label, count) for (split, label), count in ledger_split_label_counts.items()

@@ -25,6 +25,12 @@ FACT_GROUP_OVERRIDES = {
     "BENCH.0178": "FACT-LOGICBLOCK-MAX-INSTRUCTION-SCALE",
     "BENCH.0004": "FACT-LOGICBLOCK-MAX-INSTRUCTIONS-PER-TICK",
     "BENCH.0179": "FACT-LOGICBLOCK-MAX-INSTRUCTIONS-PER-TICK",
+    "BENCH.0008": "FACT-END-STOP-COUNTER-SEMANTICS",
+    "BENCH.0009": "FACT-END-STOP-COUNTER-SEMANTICS",
+    "BENCH.0039": "FACT-END-STOP-COUNTER-SEMANTICS",
+    "BENCH.0059": "FACT-END-STOP-COUNTER-SEMANTICS",
+    "BENCH.0142": "FACT-SYNC-SINGLEPLAYER-BEHAVIOR",
+    "BENCH.0199": "FACT-DISPLAY-MULTIPROCESSOR-FLUSH",
     "BENCH.0103": "FACT-EXECUTOR-TEXT-BUFFER-CAP",
     "BENCH.0180": "FACT-EXECUTOR-TEXT-BUFFER-CAP",
     "BENCH.0025": "FACT-BUILTIN-WRITABILITY",
@@ -33,6 +39,15 @@ FACT_GROUP_OVERRIDES = {
     "BENCH.0255": "FACT-CONDUIT-LIQUID-CAPACITY",
     "BENCH.0253": "FACT-LIQUID-HEAT-CAPACITY-DEFAULT-VS-WATER",
     "BENCH.0257": "FACT-LIQUID-HEAT-CAPACITY-DEFAULT-VS-WATER",
+    "BENCH.0266": "FACT-LIQUID-VISCOSITY-PIPE-FLOW",
+    "BENCH.0270": "FACT-LIQUID-VISCOSITY-PIPE-FLOW",
+    "BENCH.0274": "FACT-LIQUID-TEMPERATURE-SEMANTICS",
+    "BENCH.0258": "FACT-LIQUID-CRYOFLUID-TEMP-HEATCAP",
+    "BENCH.0259": "FACT-LIQUID-SLAG-TEMP-VISCOSITY",
+    "BENCH.0260": "FACT-LIQUID-OIL-FLAMMABILITY-EXPLOSIVENESS",
+    "BENCH.0265": "FACT-GAS-LIQUID-PROPERTIES",
+    "BENCH.0272": "FACT-GAS-LIQUID-PROPERTIES",
+    "BENCH.0273": "FACT-GALLIUM-COOLANT-FLAG",
 }
 
 
@@ -123,12 +138,26 @@ def prepare() -> list[dict]:
                 source_basenames.add(_basename.casefold())
                 range_match = re.search(r":(\d+(?:-\d+)?)$", ref.split("#", 1)[0])
                 source_path = ROOT / path
-                sources.append({
-                    "path": path,
-                    "range": {"type": "line_range", "value": range_match.group(1)}
-                             if range_match else {"type": "file", "value": "whole source"},
-                    "exists_in_workspace": source_path.is_file(),
-                })
+                if source_path.is_dir():
+                    entries = sorted(item.name for item in source_path.glob("*.java") if item.is_file())
+                    sources.append({
+                        "path": path,
+                        "range": {"type": "directory_inventory", "value": "*.java"},
+                        "exists_in_workspace": True,
+                        "inventory": {
+                            "glob": "*.java",
+                            "count": len(entries),
+                            "entries": entries,
+                            "sha256": hashlib.sha256("\n".join(entries).encode("utf-8")).hexdigest(),
+                        },
+                    })
+                else:
+                    sources.append({
+                        "path": path,
+                        "range": {"type": "line_range", "value": range_match.group(1)}
+                                 if range_match else {"type": "file", "value": "whole source"},
+                        "exists_in_workspace": source_path.is_file(),
+                    })
             answer_text = re.sub(r"^[A-D][)）.、]\s*", "",
                                  str(row.get("answer") or "").strip(), flags=re.IGNORECASE)
             evidence_docs = []

@@ -66,11 +66,11 @@ class QualityGateTests(unittest.TestCase):
         self.assertFalse(result["target_split_sizes_met"])
         self.assertEqual(result["review_governance"]["inter_rater_reliability"], "not_applicable")
         self.assertEqual(result["curator_review_split_label_counts"]["calibration"], {
-            "ambiguous": 3, "answerable": 7, "unsupported": 4,
+            "ambiguous": 3, "answerable": 10, "unsupported": 4,
         })
         self.assertIn("ambiguous", result["split_quality_requirements"]["minimum_per_label"])
         self.assertTrue(any("timestamps" in blocker for blocker in result["manifest_freeze_blockers"]))
-        self.assertEqual(result["unreviewed_candidate_count"], 241)
+        self.assertEqual(result["unreviewed_candidate_count"], 227)
 
     def test_manifest_freeze_flag_refuses_incomplete_dataset(self):
         with self.assertRaisesRegex(ValueError, "cannot freeze knowledge-quality dataset"):
