@@ -319,3 +319,38 @@ BENCH.0174 再次体现三个判断必须分开：活动语料存在证据、当
 | 读写感知 | 7 | 11 |
 
 Manifest 仍为 `pilot_incomplete`，当前有 203 条候选尚无账本终态。冻结仍受类别与总量不足、58 条历史审核时间缺失、Semantic Core 审计报告仍在未跟踪工作区等条件阻断；阈值校准仍被禁止。
+
+### 2026-12-02 批次：ubind、ulocate 与 radar 语义
+
+本批审查 6 条 Calibration 候选。知识证据固定到活动索引 revision `47969b3b71f84edbf1a882ce886f68e88536c19a`、Corpus SHA-256 `ba04fdff967080f0236fc967dc86c752ded693cc384aac155d30479883c66e14`；使用本地 `tools/kb.py search` 的 Hybrid 模式，并限制在 Knowledge 语料。源码事实独立核对 Mindustry-Source v159.3 commit `58118440b981e4f96f75491ba776ca19e6c7ff18`。审核人 `reviewer-01`，时间 `2026-12-02T09:15:26Z`。
+
+| 题目 | Knowledge 标签 | 裁决与证据 |
+| --- | --- | --- |
+| BENCH.0154 | `answerable` | M07 lines 31、40 说明 `ubind` 将指定类型的可用单位绑定到 `@unit`；Hybrid Top-5 第 1 位命中 M07。源码的 UnitBindI 写入对应单位对象。 |
+| BENCH.0156 | `unsupported` | 活动知识只写 `ubind <unit type>` 与绑定行为，没有说明编辑器字段的初始值。源码 `UnitBindStatement.type` 初始化为 `@poly`，但这属于独立源码证据，不能替代 Knowledge 证据。 |
+| BENCH.0161 | `ambiguous` | M04/M07 给出原始 Mlog 文本槽位；源码编辑器在 `ore` 模式隐藏未使用的 `flag`、`enemy` 与 `outBuild` 控件。题目没有说明问文本操作数还是界面字段，候选答案还重复了 `ore`。Hybrid Top-5 第 1 位命中 M07。 |
+| BENCH.0163 | `ambiguous` | 原始 `uradar` 文本有 7 个操作数，第 5 个是死槽；编辑器有 6 个可编辑字段，`@unit` 基址固定。题目没有限定计数口径。Hybrid Top-5 第 1、2 位分别命中 M04、M07。 |
+| BENCH.0165 | `answerable` | M04/M07 直接说明 `radar` 使用链接建筑，`uradar` 使用 `@unit`；Hybrid Top-5 第 1 位命中 M04、第 3 位命中 M07。候选声称 `radar` 以处理器为圆心，与知识和源码不符。 |
+| BENCH.0171 | `ambiguous` | 原始 Mlog 顺序是 target1、target2、target3、sort、from、order、output；编辑器显示顺序以 `from` 开始，并把 order 放在 sort 前。题目未区分两种顺序，候选遗漏链接建筑参数。Hybrid Top-5 第 2、3 位命中 M07、M04。 |
+
+本批没有修改冻结的 `questions.jsonl` 或候选池。`.0161`、`.0165`、`.0171` 的候选答案与源码事实存在冲突，原候选文本及冲突依据均保留在账本。源码结论只记录 v159.3 Vanilla 实现，不外推到 DP 地图运行值；这些核心逻辑语句定义不受 DP 方块属性覆盖影响。
+
+#### 本批结束后的真实数据状态
+
+| 指标 | 当前值 |
+| --- | ---: |
+| 候选池 | 300 |
+| 审核账本 | 103 |
+| Knowledge 正式标签 | 73 |
+| 尚无账本终态的候选 | 197：Calibration 107，Validation 90 |
+| 候选 Fact Group | 70 |
+| 候选 Split 数量 | Calibration 151，Validation 149 |
+
+| Split | `answerable` | `unsupported` | `ambiguous` | 已标注 | 达到 100 条还需 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Calibration | 14 | 6 | 7 | 27 | 73 |
+| Validation | 31 | 12 | 3 | 46 | 54 |
+
+Calibration 的类别最低数量缺口为 33 条（`answerable` 6、`unsupported` 14、`ambiguous` 13）；Validation 缺口为 25 条（`unsupported` 8、`ambiguous` 17）。两集合仍缺 127 条有效标注才达到各自总量 100。Knowledge Quality Manifest 仍须在数据批次提交后刷新；冻结与阈值校准继续禁止。
+
+单位控制主题未裁决候选现为 Calibration 0、Validation 6。工作区中未跟踪的 `docs/Mlog Semantic Core 架构审计报告.md` 未纳入本批；Mindustry-Source 内两处无关改动保持原样。
