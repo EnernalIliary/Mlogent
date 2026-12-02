@@ -2,11 +2,11 @@
   "schema": "knowledge-quality-dataset-manifest/v1",
   "dataset_version": "pilot-0.5.0",
   "status": "pilot_incomplete",
-  "source_revision": "c9445c8ce22d527b1d6b3fed5013bf07f3671976",
+  "source_revision": "1b77126b1ce0f6660d116152fc3d6c7f77efa82a",
   "source_worktree_dirty": false,
   "source_gold_sha256": "56a5df33e66262a2a67d443d02e01c68e54f544aec7f4c4454caba38d9e8352b",
   "labels_sha256": "e2ab436ae5e42d96dd70da9406221c973c6a50f1fd9bf3bf3579c69f022a91fb",
-  "candidate_pool_sha256": "71f48eff5f4d9b470cb53f3e8bc4fe8b35a42a79330080847b653d2bad5472b7",
+  "candidate_pool_sha256": "7bda16fc6665d159ed9059eaee68bde1e2b5900e74fb10765141931050bb0721",
   "sample_count": 26,
   "topic_group_count": 26,
   "split_counts": {
@@ -19,7 +19,7 @@
     "validation": 150,
     "calibration": 150
   },
-  "review_candidate_topic_group_count": 65,
+  "review_candidate_topic_group_count": 67,
   "review_candidate_knowledge_labels_assigned": 0,
   "review_candidate_system_labels_assigned": 0,
   "review_candidate_pool_ready_for_evidence_review": true,
@@ -30,23 +30,23 @@
   "review_candidate_with_knowledge_source_citation": 300,
   "review_candidate_with_exact_answer_text_in_citing_doc": 59,
   "curator_review_ledger_count": 83,
-  "curator_review_ledger_sha256": "6c9aca95748c74dad16676fd9d38deee24fef8872c439f2b0a25272f9e1d4d92",
+  "curator_review_ledger_sha256": "2983125de7657182bc8d64f7a626df28b7dc7b0842078c5a9933aad206200d3a",
   "curator_review_disposition_counts": {
     "candidate_confirmed": 20,
     "candidate_confirmed_vanilla": 1,
     "candidate_confirmed_with_rewording": 1,
     "duplicate_or_topic_overlap": 8,
-    "fresh_evidence_adjudication_after_missing_history": 6,
-    "knowledge_answerability_adjudicated": 47
+    "fresh_evidence_adjudication_after_missing_history": 5,
+    "knowledge_answerability_adjudicated": 48
   },
   "curator_review_evidence_status_counts": {
     "active_kb_direct_support_verified_scope_or_version_qualified": 20,
     "active_kb_evidence_gap": 4,
     "active_kb_support_not_found": 1,
     "ambiguous_terms_need_context": 1,
-    "conflicting": 11,
+    "conflicting": 12,
     "duplicate_or_topic_overlap": 1,
-    "not_yet_checked": 20,
+    "not_yet_checked": 19,
     "repository_source_verified_knowledge_not_adjudicated": 15,
     "runtime_fact_verified_v160.7_active_kb_gap": 1,
     "source_fact_verified_v159.3_active_kb_gap": 8,
@@ -68,21 +68,22 @@
     "answerable": 31,
     "unsupported": 16
   },
-  "curator_review_source_truth_count": 16,
+  "curator_review_source_truth_count": 17,
   "curator_review_source_truth_status_counts": {
-    "verified": 16
+    "verified": 17
   },
   "curator_review_source_truth_version_counts": {
-    "v159.3": 16
+    "v159.3": 17
   },
   "curator_review_benchmark_answer_vs_source_counts": {
     "conflicts_with_source": 1,
-    "matches_source": 15
+    "matches_source": 16
   },
   "curator_review_system_labels_assigned": 0,
   "curator_review_system_evidence_route_counts": {
     "knowledge": 25,
     "repository": 27,
+    "repository_source": 1,
     "simulation": 2
   },
   "review_governance": {
@@ -97,8 +98,8 @@
       "reviewer-01": 83
     },
     "review_timestamp_status_counts": {
-      "historical_review_time_not_recorded": 59,
-      "recorded": 24
+      "historical_review_time_not_recorded": 58,
+      "recorded": 25
     },
     "independent_second_review_required_counts": {
       "false": 83
