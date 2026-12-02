@@ -2,7 +2,7 @@
   "schema": "knowledge-quality-dataset-manifest/v1",
   "dataset_version": "pilot-0.5.0",
   "status": "pilot_incomplete",
-  "source_revision": "ec09f98679fd1e09cd3ea8f9eb36b6cd81f975b1",
+  "source_revision": "6b1335d906fbad169e4f758547fc0eb8224a612b",
   "source_worktree_dirty": true,
   "source_gold_sha256": "56a5df33e66262a2a67d443d02e01c68e54f544aec7f4c4454caba38d9e8352b",
   "labels_sha256": "e2ab436ae5e42d96dd70da9406221c973c6a50f1fd9bf3bf3579c69f022a91fb",
