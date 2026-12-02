@@ -2,7 +2,7 @@
   "schema": "knowledge-quality-dataset-manifest/v1",
   "dataset_version": "pilot-0.5.0",
   "status": "pilot_incomplete",
-  "source_revision": "ffc4e83c1f0663aca562740170405390fca8785c",
+  "source_revision": "8678b98cf4e6534d8a2e0077dca1aaf1a5423316",
   "source_worktree_dirty": true,
   "source_gold_sha256": "56a5df33e66262a2a67d443d02e01c68e54f544aec7f4c4454caba38d9e8352b",
   "labels_sha256": "e2ab436ae5e42d96dd70da9406221c973c6a50f1fd9bf3bf3579c69f022a91fb",
@@ -29,24 +29,24 @@
   "review_candidate_source_refs_missing_from_worktree": 0,
   "review_candidate_with_knowledge_source_citation": 300,
   "review_candidate_with_exact_answer_text_in_citing_doc": 59,
-  "curator_review_ledger_count": 103,
-  "curator_review_ledger_sha256": "22c526722b5d97e127d1e8dcf72293e5e6da1549ed243bda69ecc9ab81968dfa",
+  "curator_review_ledger_count": 109,
+  "curator_review_ledger_sha256": "e7fbbe9d4e297cdf9d4839e2e545201b93483604edb418553f052f32f2aa75f9",
   "curator_review_disposition_counts": {
     "candidate_confirmed": 20,
     "candidate_confirmed_vanilla": 1,
     "candidate_confirmed_with_rewording": 1,
     "duplicate_or_topic_overlap": 8,
     "fresh_evidence_adjudication_after_missing_history": 5,
-    "knowledge_answerability_adjudicated": 68
+    "knowledge_answerability_adjudicated": 74
   },
   "curator_review_evidence_status_counts": {
-    "active_kb_direct_support_verified_scope_or_version_qualified": 32,
+    "active_kb_direct_support_verified_scope_or_version_qualified": 37,
     "active_kb_evidence_gap": 4,
     "active_kb_gap_source_value_verified": 1,
     "active_kb_support_not_found": 1,
     "active_kb_supports_raw_form_but_query_scope_is_ambiguous": 1,
     "ambiguous_terms_need_context": 1,
-    "conflicting": 18,
+    "conflicting": 19,
     "duplicate_or_topic_overlap": 1,
     "not_yet_checked": 19,
     "repository_source_verified_knowledge_not_adjudicated": 15,
@@ -55,67 +55,67 @@
     "source_semantics_verified_scope_rewrite_required": 1
   },
   "curator_review_queue_counts": {
-    "answer_candidate_verification": 61,
+    "answer_candidate_verification": 67,
     "fact_dedup_adjudication": 8,
     "system_answerability_adjudication": 34
   },
   "curator_review_follow_up_counts": {
     "none": 51,
-    "system_answerability_adjudication": 52
+    "system_answerability_adjudication": 58
   },
-  "curator_review_explicit_disposition_count": 103,
-  "curator_review_knowledge_labels_assigned": 73,
+  "curator_review_explicit_disposition_count": 109,
+  "curator_review_knowledge_labels_assigned": 79,
   "curator_review_knowledge_label_counts": {
     "ambiguous": 10,
-    "answerable": 45,
+    "answerable": 51,
     "unsupported": 18
   },
-  "curator_review_source_truth_count": 39,
+  "curator_review_source_truth_count": 45,
   "curator_review_source_truth_status_counts": {
-    "verified": 39
+    "verified": 45
   },
   "curator_review_source_truth_version_counts": {
-    "v159.3": 39
+    "v159.3": 45
   },
   "curator_review_benchmark_answer_vs_source_counts": {
-    "conflicts_with_source": 7,
-    "matches_source": 32
+    "conflicts_with_source": 8,
+    "matches_source": 37
   },
   "curator_review_system_labels_assigned": 0,
   "curator_review_system_evidence_route_counts": {
     "knowledge": 23,
-    "repository": 49,
+    "repository": 55,
     "repository_source": 1,
     "simulation": 2
   },
   "review_governance": {
     "method": "single_reviewer_evidence_adjudication",
     "method_counts": {
-      "single_reviewer_evidence_adjudication": 103
+      "single_reviewer_evidence_adjudication": 109
     },
     "reviewer_count_counts": {
-      "1": 103
+      "1": 109
     },
     "reviewer_id_counts": {
-      "reviewer-01": 103
+      "reviewer-01": 109
     },
     "review_timestamp_status_counts": {
       "historical_review_time_not_recorded": 58,
-      "recorded": 45
+      "recorded": 51
     },
     "independent_second_review_required_counts": {
-      "false": 103
+      "false": 109
     },
     "inter_rater_reliability": "not_applicable"
   },
   "curator_review_labeled_version_environment_status_counts": {
-    "checked": 73
+    "checked": 79
   },
   "curator_review_knowledge_corpus_snapshot_revision_counts": {
-    "47969b3b71f84edbf1a882ce886f68e88536c19a": 73
+    "47969b3b71f84edbf1a882ce886f68e88536c19a": 79
   },
   "curator_review_knowledge_corpus_snapshot_sha256_counts": {
-    "ba04fdff967080f0236fc967dc86c752ded693cc384aac155d30479883c66e14": 73
+    "ba04fdff967080f0236fc967dc86c752ded693cc384aac155d30479883c66e14": 79
   },
   "inherited_pilot_primary_status_counts": {
     "inherited_curated_gold": 26
@@ -128,7 +128,7 @@
     },
     "validation": {
       "ambiguous": 3,
-      "answerable": 31,
+      "answerable": 37,
       "unsupported": 12
     }
   },
@@ -145,17 +145,17 @@
   },
   "curator_review_maximum_single_label_share": {
     "calibration": 0.518519,
-    "validation": 0.673913
+    "validation": 0.711538
   },
   "minimum_split_size": 100,
   "target_split_sizes_met": false,
   "manifest_frozen": false,
   "manifest_freeze_status": "not_frozen",
   "manifest_frozen_at": null,
-  "unreviewed_candidate_count": 197,
+  "unreviewed_candidate_count": 191,
   "manifest_freeze_blockers": [
-    "Calibration/Validation sample or class minimums not met: calibration: total 27/100; calibration/answerable: 14/20; calibration/unsupported: 6/20; calibration/ambiguous: 7/20; validation: total 46/100; validation/unsupported: 12/20; validation/ambiguous: 3/20.",
-    "197 candidate records lack a final ledger disposition.",
+    "Calibration/Validation sample or class minimums not met: calibration: total 27/100; calibration/answerable: 14/20; calibration/unsupported: 6/20; calibration/ambiguous: 7/20; validation: total 52/100; validation/unsupported: 12/20; validation/ambiguous: 3/20.",
+    "191 candidate records lack a final ledger disposition.",
     "Historical review timestamps are missing and must be captured during final single-reviewer adjudication.",
     "Source inputs are not committed in a clean Git revision."
   ],
