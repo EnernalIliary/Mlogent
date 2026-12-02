@@ -270,3 +270,52 @@ BENCH.0166 的候选代码语法本身有效，但源码显示 `ubind` 依类型
 | 读写感知 | 7 | 11 |
 
 Manifest 仍应为 `pilot_incomplete`，阈值校准仍被禁止。58 条历史记录没有原始审核时间，保持缺失，不补造时间戳。Semantic Core 审计报告仍是工作区未跟踪文件，不能将当前工作树标为干净；Mindustry-Source 中两处既有无关改动也保持原样。
+
+### 2026-12-02 批次：ulocate、Radar 与 target/targetp
+
+本批审核 5 条 Validation 候选。Knowledge 证据均来自固定活动索引与 M07；源码事实单独核对 v159.3 commit `58118440b981e4f96f75491ba776ca19e6c7ff18`。审核人 `reviewer-01`，时间 `2026-12-02T08:58:37Z`。这些问题都问确定的枚举值或参数语义，证据充分，因此标为 `answerable`；没有按 Validation 的 `ambiguous` 缺口强行改标签。
+
+| 题目 | Knowledge 标签 | Knowledge 证据与检索情况 |
+| --- | --- | --- |
+| BENCH.0152 | `answerable` | M07 列出 `ore / building / spawn / damaged`；Hybrid Top-5 第 1 位命中。 |
+| BENCH.0153 | `answerable` | M07 的 RadarTarget 表列出 8 项；Hybrid Top-5 第 2 位命中。 |
+| BENCH.0164 | `answerable` | M07 列出 `distance / health / shield / armor / maxHealth`；Hybrid Top-5 第 2 位命中。 |
+| BENCH.0170 | `answerable` | M07 明确 `enemy` 会排除 `Team.derelict`；Hybrid Top-5 第 2 位命中。 |
+| BENCH.0174 | `answerable` | M07 直接区分 `target x y shoot` 与 `targetp unit shoot`，源码确认两种操作；Corpus 有充分证据，但 Hybrid Top-5 未命中直接段落，Top-10 排第 7。记录为检索失败，不降级为 Knowledge `unsupported`。 |
+
+BENCH.0174 再次体现三个判断必须分开：活动语料存在证据、当前 Top-5 未取回证据、问题本身仍可由语料回答。System Answerability 仍未分配标签；源码路线只作为单独证据记录。
+
+### 本批结束后的真实数据状态
+
+| 指标 | 当前值 |
+| --- | ---: |
+| 候选池 | 300 |
+| 审核账本 | 97 |
+| Knowledge 正式标签 | 67 |
+| 尚无账本终态的候选 | 203：Calibration 113，Validation 90 |
+| 候选 Fact Group | 70 |
+| 候选 Split 数量 | Calibration 151，Validation 149 |
+
+| Split | `answerable` | `unsupported` | `ambiguous` | 已标注 | 达到 100 条还需 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Calibration | 12 | 5 | 4 | 21 | 79 |
+| Validation | 31 | 12 | 3 | 46 | 54 |
+
+两个 Split 的总样本量仍缺 133 条；类别最低数量缺口仍为 64 条：Calibration 还需 8 条 `answerable`、15 条 `unsupported`、16 条 `ambiguous`；Validation 还需 8 条 `unsupported`、17 条 `ambiguous`。两个 Split 的最大单类比例均低于 80%，但总量和类别门槛仍未满足。
+
+| 未裁决主题 | Calibration | Validation |
+| --- | ---: | ---: |
+| 世界交互 | 13 | 9 |
+| 单位控制 | 6 | 6 |
+| 变量与作用域 | 7 | 15 |
+| 性能限制 | 9 | 7 |
+| 战斗与单位 | 7 | 10 |
+| 执行模型 | 9 | 5 |
+| 控制流 | 9 | 11 |
+| 方块与锚点 | 13 | 3 |
+| 液体与物流 | 6 | 1 |
+| 电力与热 | 22 | 1 |
+| 绘制文本 | 5 | 11 |
+| 读写感知 | 7 | 11 |
+
+Manifest 仍为 `pilot_incomplete`，当前有 203 条候选尚无账本终态。冻结仍受类别与总量不足、58 条历史审核时间缺失、Semantic Core 审计报告仍在未跟踪工作区等条件阻断；阈值校准仍被禁止。
