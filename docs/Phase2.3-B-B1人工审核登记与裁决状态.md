@@ -610,8 +610,8 @@ BENCH.0018 与仍待审核的 BENCH.0189 已按执行轮次吞吐关系归为同
 | 合计 | 85 | 29 | 17 | 131 |
 
 - 审核账本 160 条；300 条候选中 140 条尚无最终处置。
-- Calibration 尚差 answerable 2、unsupported 11、ambiguous 10，合计 63 条达到 100 条门槛。
-- Validation 已达 unsupported 最低数；总量尚差 6 条，ambiguous 尚差 13 条。没有为了填充 ambiguous 配额制造样本。
+- Calibration 当前类别最低数缺口：answerable 2、unsupported 11、ambiguous 10（类别缺口合计 23）；总样本距离 100 尚差 63。类别缺口包含在总量缺口内，不应相加。
+- Validation 已满足 answerable / unsupported 的最低数；总量尚差 6，ambiguous 尚差 13。要同时满足总量和类别门槛，至少还需 13 条有效 ambiguous 标签（届时总量为 107），不是 6+13。没有为了填充 ambiguous 配额制造样本。
 - 候选 fact group 共 96 个，Calibration / Validation 之间仍为 0 个跨 Split 事实组。
 - Manifest 仍为 `pilot_incomplete`，`manifest_frozen=false`、`threshold_calibration_permitted=false`；本批没有启动 B2，也没有改 MCP 默认行为。
 - 回归结果：Knowledge Quality 门禁 5/5、Knowledge Runtime 18/18 通过；`build_quality_manifest.py` dry-run 校验 160 条账本记录并保持 `pilot_incomplete`，已标注 131 条、待审核候选 140 条。数据提交后将单独重建质量 Manifest 与 Repo Manifest。
