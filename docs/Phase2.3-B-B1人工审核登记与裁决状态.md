@@ -644,3 +644,29 @@ Validation 当前共有 answerable 76、unsupported 20、ambiguous 11，共 107 
 - Validation 距离冻结数量 100 已达标；类别缺口为 ambiguous 9。Calibration 距离总数 100 尚差 63，类别最低数缺口为 answerable 2、unsupported 11、ambiguous 10。
 - 两个 Split 仍未冻结。`manifest_frozen=false`、`threshold_calibration_permitted=false`；没有启动 B2、生成阈值或修改 MCP 默认行为。
 - Semantic Core 审计报告保留在独立 `docs/` 提交 `1251545`，不在 Knowledge Corpus 内；此前刷新 Manifest 的提交为 `3f91613`。后续本批文件尚待提交并刷新 Manifest。
+
+## 2026-12-02 第五批：Validation 参数语义与题面歧义
+
+本批新增 13 条有效 Knowledge 标签：12 条 `answerable`、1 条 `ambiguous`。裁决依据固定活动 Knowledge 快照：revision `47969b3b71f84edbf1a882ce886f68e88536c19a`，Corpus SHA-256 `ba04fdff967080f0236fc967dc86c752ded693cc384aac155d30479883c66e14`。所有题目均按 Vanilla Knowledge 语料范围判断；候选中的源码锚点只保留为独立 System Evidence，没有用于替代 Knowledge 证据。
+
+### 本批裁决
+
+| 处置 | 题目 | Knowledge 依据 |
+| --- | --- | --- |
+| answerable | BENCH.0030、.0031、.0032、.0033、.0046、.0051、.0052、.0058、.0073、.0077、.0091、.0118 | 分别由 M02 的处理器变量作用域、`@` 内容常量和内存表；M04 的 sensor/getlink/read 语法；M03/P02 的算术、jump 与 label 语义；M05 的绘制和 flush 规则直接支持。 |
+| ambiguous | BENCH.0040 | 题目写“第 2 个参数”，又括注为 `type` 槽。M04 给出的顺序是 `sensor <result> <object> <attribute>`：按自然序数第二项是 object，按括注所指的 attribute 则是第三项，题面内部指代冲突。 |
+
+没有把 BENCH.0040 改写成 answerable，也没有用源码参数表替它消除题面歧义。Knowledge Runtime 的 Hybrid Top-5 结果另行保存到逐题复核信号；标签依据是上表所列的固定 Knowledge 正文。
+
+### 本批后数据状态
+
+| Split | answerable | unsupported | ambiguous | 已标注 |
+| --- | ---: | ---: | ---: | ---: |
+| Calibration | 18 | 9 | 10 | 37 |
+| Validation | 88 | 20 | 12 | 120 |
+| 合计 | 106 | 29 | 22 | 157 |
+
+- 本批有效标签增量：13；审核账本增至 179 条，Knowledge 标签增至 157 条，候选池未完成最终处置数降至 121。
+- Validation 的样本总数、answerable 与 unsupported 已超过最低门槛；ambiguous 为 12/20，仍差 8 条。复核剩余题目时没有找到另外 8 条能由 Knowledge 证据成立的真实歧义，不以知识缺失或源码问题冒充歧义。
+- Calibration 仍为 37/100，类别缺口为 answerable 2、unsupported 11、ambiguous 10；本批完成后将继续其独立数据批次。
+- 本批尚待独立提交，并在数据提交后单独刷新 Knowledge Quality Manifest 与 Repo Manifest。Manifest 仍不得冻结，B2、正式拒答阈值及 MCP 默认行为继续保持未启动/未修改。
