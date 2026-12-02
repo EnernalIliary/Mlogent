@@ -176,7 +176,7 @@ BENCH.0290 的源码范围原先指向 `speed` 字段，已更正为 `UnitType.j
 
 本批将 BENCH.0010 与 BENCH.0043 从按来源文件形成的宽泛 `source-set` 组改为 `FACT-WAIT-ARGUMENT-UNIT` 与 `FACT-IPT-COUNTER-ROLE`。候选池其余历史 `source-set` 分组仍待最终按事实语义复查；Manifest 的现有同组跨 Split 门禁通过，不等于完整人工语义泄漏审查已经完成。
 
-### 当前数据计数
+### 首批结束时数据计数（2026-12-02 08:20 UTC）
 
 | 指标 | 当前值 |
 | --- | ---: |
@@ -193,7 +193,7 @@ BENCH.0290 的源码范围原先指向 `speed` 字段，已更正为 `UnitType.j
 
 总样本量缺口为 145 条，类别最低数量缺口为 66 条；二者口径不同。Calibration 仍需 9 条 `answerable`、15 条 `unsupported`、17 条 `ambiguous`；Validation 仍需 8 条 `unsupported`、17 条 `ambiguous`。不得为了填数制造标签。
 
-### 未裁决候选主题
+### 首批结束时未裁决候选主题
 
 以下数量按当前未出现在账本中的 215 条候选统计：
 
@@ -215,3 +215,58 @@ BENCH.0290 的源码范围原先指向 `speed` 字段，已更正为 `UnitType.j
 优先审查 Validation 中的单位控制、变量作用域、控制流、绘制文本和读写感知候选，寻找真实的条件缺失与证据缺口；Calibration 可继续从电力与热、方块与锚点、世界交互及执行模型中补足。主题仅用于安排审核顺序，最终类别必须依据活动 Knowledge 证据确定。
 
 Manifest 仍为 `pilot_incomplete`，阈值校准仍被禁止。现有 freeze blockers 是类别及总量不足、215 条候选未裁决、58 条历史审核时间缺失，以及工作树尚未提交。单审核者制度不把旧历史时间补写成当前时间；本批两条新记录和两条重审记录均保存了实际复核时间。
+
+### 2026-12-02 批次：ucontrol 参数与坐标
+
+本批以活动 Knowledge 索引 `out/_kb/kb.sqlite3` 执行 Knowledge-scope Hybrid Top-5 查询，并逐条检查 M07 / U05 的直接证据。源码事实单独绑定 Mindustry-Source v159.3 commit `58118440b981e4f96f75491ba776ca19e6c7ff18`；Knowledge 快照仍为 revision `47969b3b71f84edbf1a882ce886f68e88536c19a`、Corpus SHA-256 `ba04fdff967080f0236fc967dc86c752ded693cc384aac155d30479883c66e14`。审核人 `reviewer-01`，时间 `2026-12-02T08:50:42Z`。
+
+| 题目 | Split | Knowledge 标签 | 裁决 |
+| --- | --- | --- | --- |
+| BENCH.0151 | Validation | `answerable` | M07 直接列出 LUnitControl 共 21 项；Hybrid Top-5 第 1 位命中 M07，源码枚举计数一致。 |
+| BENCH.0157 | Calibration | `answerable` | M07 的 move 参数为 x、y；Hybrid Top-5 第 2 位命中 M07，v159.3 声明为两个坐标参数。 |
+| BENCH.0158 | Validation | `answerable` | M07 列出 build 参数 x、y、block、rotation、config；Hybrid Top-5 第 4 位命中 M07，源码声明一致。 |
+| BENCH.0159 | Validation | `answerable` | M07 指出 within 的结果槽为输出并返回是否在半径内；Hybrid Top-5 第 3 位命中 M07，源码把 p4 写为 1/0。 |
+| BENCH.0160 | Validation | `answerable` | M07 明确 getBlock 的形式为 x、y、type、building、floor，后三项是输出；Hybrid Top-5 第 1 位命中 M07。 |
+| BENCH.0166 | Calibration | `ambiguous` | `ubind` 按类型索引轮转，不保证选最近单位；`ucontrol move` 接收绝对 tile 坐标。题目没有定义“向左”的位置参照，候选代码不能证明其满足“最近”或“向左”。 |
+| BENCH.0173 | Validation | `answerable` | M07 明确 approach 使用 x、y、radius，pathfind 使用 x、y 并绕障寻路；Hybrid Top-5 第 3 位命中 M07。 |
+
+#### Fact Group 与 Split 修正
+
+BENCH.0157 与 BENCH.0166 都依赖 `ucontrol move` 的坐标参数语义，但原候选池分别把它们放在 Validation 与 Calibration。为避免同一命令事实跨 Split，二者统一到 `FACT-UCONTROL-MOVE-COORDINATES` 和 Calibration；候选池现为 Calibration 151、Validation 149。两题不是重复题：`.0157` 问参数数量，`.0166` 是含额外绑定条件、且位置条件不足的代码请求。其余本批题目保留各自现有 Split；未依据类别缺口强行改变标签。
+
+BENCH.0166 的候选代码语法本身有效，但源码显示 `ubind` 依类型轮转，不是最近邻选择；`move 40 80` 以 tile 坐标指定目标位置，而不是相对“左移”。原题没有提供起点或参照目标，因此保留为 `ambiguous`。候选答案与请求行为的落差以 `evidence_status=conflicting` 和 `historical_conflict_record` 单独记录；原题和候选代码均未覆盖。
+
+#### 本批结束后的真实数据状态
+
+| 指标 | 当前值 |
+| --- | ---: |
+| 候选池 | 300 |
+| 审核账本 | 92 |
+| Knowledge 正式标签 | 62 |
+| 尚无账本终态的候选 | 208：Calibration 113，Validation 95 |
+| 候选 Fact Group | 70 |
+| 候选 Split 数量 | Calibration 151，Validation 149 |
+
+| Split | `answerable` | `unsupported` | `ambiguous` | 已标注 | 达到 100 条还需 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Calibration | 12 | 5 | 4 | 21 | 79 |
+| Validation | 26 | 12 | 3 | 41 | 59 |
+
+两个 Split 的总样本量仍缺 138 条；类别最低数量缺口为 64 条：Calibration 还需 8 条 `answerable`、15 条 `unsupported`、16 条 `ambiguous`；Validation 还需 8 条 `unsupported`、17 条 `ambiguous`。不得为满足这些数值而制造样本。
+
+| 未裁决主题 | Calibration | Validation |
+| --- | ---: | ---: |
+| 世界交互 | 13 | 9 |
+| 单位控制 | 6 | 11 |
+| 变量与作用域 | 7 | 15 |
+| 性能限制 | 9 | 7 |
+| 战斗与单位 | 7 | 10 |
+| 执行模型 | 9 | 5 |
+| 控制流 | 9 | 11 |
+| 方块与锚点 | 13 | 3 |
+| 液体与物流 | 6 | 1 |
+| 电力与热 | 22 | 1 |
+| 绘制文本 | 5 | 11 |
+| 读写感知 | 7 | 11 |
+
+Manifest 仍应为 `pilot_incomplete`，阈值校准仍被禁止。58 条历史记录没有原始审核时间，保持缺失，不补造时间戳。Semantic Core 审计报告仍是工作区未跟踪文件，不能将当前工作树标为干净；Mindustry-Source 中两处既有无关改动也保持原样。
