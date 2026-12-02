@@ -523,3 +523,54 @@ instructions.json 虽存在于仓库，但没有进入 knowledge/index.json 或�
 - Knowledge Runtime 完整回归：18/18 通过。
 - Repo Manifest：389 项匹配；diff --check 通过。
 - 完整回归中的既有 DeprecationWarning 来自 knowledge/tools/check_en.py:28，不影响测试结果。
+
+
+## 2026-12-02 批次：时间、输出、绘图与世界指令
+
+本批继续固定使用活动 Knowledge revision 47969b3b71f84edbf1a882ce886f68e88536c19a 和 Corpus SHA-256 ba04fdff967080f0236fc967dc86c752ded693cc384aac155d30479883c66e14。源码证据与 Knowledge 标签分离；BENCH.0062 保留原候选答案并记录其与活动知识冲突。
+
+| 题目 | Split | Knowledge 标签 | 裁决摘要 |
+| --- | --- | --- | --- |
+| BENCH.0018 | Validation | ambiguous | 16.67 秒取决于按 60 tick/s 名义游戏时间计算；题目未区分游戏 tick 与真实墙钟时间，也未指定服务器 tick rate。 |
+| BENCH.0062 | Validation | answerable | M03 说明越界 jump 会回到指令 0 并重启；冻结候选答案“到程序末尾结束”与语料相反，原候选答案保持不改。 |
+| BENCH.0063 | Validation | 重复关系 | “跳到有效指令后的行号 10”是 BENCH.0062 的具体越界例，归入同一 fact group，仅 BENCH.0062 计标签。 |
+| BENCH.0110 | Validation | answerable | M05 明确给出 format 占位符范围为 {0} 至 {9}。 |
+| BENCH.0111 | Validation | answerable | M05 明确说明每次 format 调用替换一个占位符，并选择当前最小编号。 |
+| BENCH.0112 | Validation | answerable | M05 说明内容对象经 PrintI.toString 输出其 name，而非图标；未使用未纳入活动索引的 instructions.json。 |
+| BENCH.0115 | Validation | answerable | M05 说明 400 字符文本缓冲区满后，后续 print 内容会被丢弃。 |
+| BENCH.0117 | Validation | ambiguous | 题目未说明问的是 draw color 的四个归一化分量、packcolor 的 double 位模式，还是显示器缓冲区的有符号 10-bit 槽位。 |
+| BENCH.0123 | Validation | answerable | M05 说明 format 替换后的超长结果截断到 400 字符。 |
+| BENCH.0125 | Validation | answerable | M05 说明 print/printflush 的文本缓冲流程；M06 说明 message 消费同一缓冲并列出 MessageType。 |
+| BENCH.0126 | Validation | answerable | M06 列出 TileLayer 的 floor、ore、block、building 四值。 |
+| BENCH.0128 | Validation | answerable | M06 的 settable 集合排除 building；M11 明确 building 可读但不能由 setblock 写入。 |
+| BENCH.0144 | Validation | answerable | M06 列出 QueryType，且说明实际可查询 unit/building，bullet 不可查询。 |
+| BENCH.0145 | Validation | answerable | M06 明确 query 支持 circle 与 rect，并说明尺寸语义。 |
+| BENCH.0148 | Validation | answerable | M06 明确 getblock 的 building 层返回 building instance。 |
+
+BENCH.0018 与仍待审核的 BENCH.0189 已按执行轮次吞吐关系归为同一 fact group；BENCH.0189 仍未裁决。所有相关题仍在 Validation，没有跨 Split 分组。
+
+### 批次后数据状态
+
+| Split | answerable | unsupported | ambiguous | 已标注 |
+| --- | ---: | ---: | ---: | ---: |
+| Calibration | 18 | 9 | 10 | 37 |
+| Validation | 53 | 19 | 6 | 78 |
+| 合计 | 71 | 28 | 16 | 115 |
+
+- 审核账本：144 条；115 条具有 Knowledge 标签。
+- Validation 类别缺口：unsupported 1、ambiguous 14；answerable 已达到最低数量。
+- Calibration 类别缺口：answerable 2、unsupported 11、ambiguous 10。
+- 两个 Split 达到 100 条有效标注总量仍差 85 条；按类别最低配额合计仍差 38 条。
+- 候选池 300 条，Calibration 151、Validation 149；未审核候选 156 条。
+- 语义 fact group 共 86 个，跨 Split fact group 为 0。
+- 标签使用固定 Knowledge 快照；system_answerability 未标注。冻结条件未满足，阈值校准仍不允许启动。
+- Knowledge Quality 门禁 5/5 通过；Knowledge Runtime 完整回归 18/18 通过。完整回归保留既有 DeprecationWarning：knowledge/tools/check_en.py:28，不影响结果。
+
+本批尚未刷新 Knowledge Quality Manifest 与 Repo Manifest；应在本批数据提交后重新生成并检查。
+
+### Manifest 回归补记
+
+- Knowledge Quality Manifest 已在数据提交后重建：状态 pilot_incomplete，source revision d8c33daf4f77a7c8423876d141507971d4f81cdf；144 条账本记录、115 条 Knowledge 标签、86 个 fact group、156 条未审核候选。
+- Calibration 与 Validation 分布保持在上表，threshold_calibration_permitted=false，manifest_frozen=false。
+- 快照统计中的 115 条标签全部绑定 Knowledge revision 47969b3b71f84edbf1a882ce886f68e88536c19a。
+- Repo Manifest 随后刷新为 389 项；刷新后校验结果将在提交 Manifest 前复核。
