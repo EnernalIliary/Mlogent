@@ -615,3 +615,32 @@ BENCH.0018 与仍待审核的 BENCH.0189 已按执行轮次吞吐关系归为同
 - 候选 fact group 共 96 个，Calibration / Validation 之间仍为 0 个跨 Split 事实组。
 - Manifest 仍为 `pilot_incomplete`，`manifest_frozen=false`、`threshold_calibration_permitted=false`；本批没有启动 B2，也没有改 MCP 默认行为。
 - 回归结果：Knowledge Quality 门禁 5/5、Knowledge Runtime 18/18 通过；`build_quality_manifest.py` dry-run 校验 160 条账本记录并保持 `pilot_incomplete`，已标注 131 条、待审核候选 140 条。数据提交后将单独重建质量 Manifest 与 Repo Manifest。
+
+## 2026-12-02 第四批：Validation 版本、权限与写入范围
+
+本批新增 13 条有效 Knowledge 标签：answerable 9 条、ambiguous 4 条。7 条已有账本记录补齐最终标签，另新增 6 条候选处置记录。裁决仅依据固定 Knowledge 快照：revision `47969b3b71f84edbf1a882ce886f68e88536c19a`，Corpus SHA-256 `ba04fdff967080f0236fc967dc86c752ded693cc384aac155d30479883c66e14`。源码材料未替代 Knowledge Evidence，所有新标签的 `system_answerability` 保持未标注。
+
+### 本批处置
+
+| 处置 | 题目 | 知识依据与裁决 |
+| --- | --- | --- |
+| answerable | BENCH.0015、0023、0025、0034、0076、0081、0275、0277、0278 | 活动语料直接支持。包括 `@counter` 的写入和跳转边界、`getlink` 从 0 开始、memory-cell 容量、neoplasm 的 Vanilla 黏度，以及 C03 中默认弹体 damage/speed。BENCH.0034 的候选说法与 M03 的循环语义相反；知识正文支持纠正其错误前提，不能按候选答案照录。 |
+| ambiguous | BENCH.0057 | 未指定版本；E06/M07 记录 `select` 在 v159.3 与 v160.7 的行为差异。 |
+| ambiguous | BENCH.0087 | 未指定版本；M04/E06 记录 `control` 可写属性集合存在版本差异。 |
+| ambiguous | BENCH.0088 | 未指定处理器权限；M06 区分普通处理器与 privileged world processor 的控制范围。 |
+| ambiguous | BENCH.0094 | 未说明统计静态 `write` 指令数还是循环运行时的写入次数；M03/M04/E03 分别提供循环、写入语法和 memory-cell 容量上下文。 |
+
+Validation 当前共有 answerable 76、unsupported 20、ambiguous 11，共 107 条。候选池中本批复核到的 4 条真实 ambiguous 已标注，但 ambiguous 的最低数量仍差 9 条；没有把普通知识缺失改标为歧义，也没有为凑数生成样本。Validation 的三类均达到 20 条的目标本轮未能实现，后续必须继续从已有真实候选中寻找有证据的样本。
+
+### 本批后数据状态
+
+| Split | answerable | unsupported | ambiguous | 已标注 |
+| --- | ---: | ---: | ---: | ---: |
+| Calibration | 18 | 9 | 10 | 37 |
+| Validation | 76 | 20 | 11 | 107 |
+| 合计 | 94 | 29 | 21 | 144 |
+
+- 审核账本 166 条；Knowledge 标签 144 条；300 条候选中还有 134 条未完成最终处置。
+- Validation 距离冻结数量 100 已达标；类别缺口为 ambiguous 9。Calibration 距离总数 100 尚差 63，类别最低数缺口为 answerable 2、unsupported 11、ambiguous 10。
+- 两个 Split 仍未冻结。`manifest_frozen=false`、`threshold_calibration_permitted=false`；没有启动 B2、生成阈值或修改 MCP 默认行为。
+- Semantic Core 审计报告保留在独立 `docs/` 提交 `1251545`，不在 Knowledge Corpus 内；此前刷新 Manifest 的提交为 `3f91613`。后续本批文件尚待提交并刷新 Manifest。
