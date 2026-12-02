@@ -2,7 +2,7 @@
   "schema": "knowledge-quality-dataset-manifest/v1",
   "dataset_version": "pilot-0.5.0",
   "status": "pilot_incomplete",
-  "source_revision": "0b3fc465559d92a68b8e6f6849ae052e10221738",
+  "source_revision": "02f6d525bf075fdd95aa993a58b7f2abbfe6c5b5",
   "source_worktree_dirty": true,
   "source_gold_sha256": "56a5df33e66262a2a67d443d02e01c68e54f544aec7f4c4454caba38d9e8352b",
   "labels_sha256": "e2ab436ae5e42d96dd70da9406221c973c6a50f1fd9bf3bf3579c69f022a91fb",
@@ -29,18 +29,18 @@
   "review_candidate_source_refs_missing_from_worktree": 0,
   "review_candidate_with_knowledge_source_citation": 300,
   "review_candidate_with_exact_answer_text_in_citing_doc": 59,
-  "curator_review_ledger_count": 114,
-  "curator_review_ledger_sha256": "93bf1073a0fe28e31fe511e47fabd8d9bed2cb593699b8e78c3ace643aee338e",
+  "curator_review_ledger_count": 120,
+  "curator_review_ledger_sha256": "04fc187a4a9b99d0d7384e0c9dae9fba5a3c787db421c76ffb50c6662a3dd943",
   "curator_review_disposition_counts": {
     "candidate_confirmed": 20,
     "candidate_confirmed_vanilla": 1,
     "candidate_confirmed_with_rewording": 1,
     "duplicate_or_topic_overlap": 9,
     "fresh_evidence_adjudication_after_missing_history": 5,
-    "knowledge_answerability_adjudicated": 78
+    "knowledge_answerability_adjudicated": 84
   },
   "curator_review_evidence_status_counts": {
-    "active_kb_direct_support_verified_scope_or_version_qualified": 38,
+    "active_kb_direct_support_verified_scope_or_version_qualified": 40,
     "active_kb_evidence_gap": 5,
     "active_kb_gap_source_value_verified": 1,
     "active_kb_support_not_found": 1,
@@ -51,35 +51,35 @@
     "not_yet_checked": 19,
     "repository_source_verified_knowledge_not_adjudicated": 15,
     "runtime_fact_verified_v160.7_active_kb_gap": 1,
-    "source_fact_verified_v159.3_active_kb_gap": 8,
+    "source_fact_verified_v159.3_active_kb_gap": 12,
     "source_semantics_verified_scope_rewrite_required": 1
   },
   "curator_review_queue_counts": {
-    "answer_candidate_verification": 71,
+    "answer_candidate_verification": 77,
     "fact_dedup_adjudication": 9,
     "system_answerability_adjudication": 34
   },
   "curator_review_follow_up_counts": {
     "none": 52,
-    "system_answerability_adjudication": 62
+    "system_answerability_adjudication": 68
   },
-  "curator_review_explicit_disposition_count": 114,
-  "curator_review_knowledge_labels_assigned": 83,
+  "curator_review_explicit_disposition_count": 120,
+  "curator_review_knowledge_labels_assigned": 89,
   "curator_review_knowledge_label_counts": {
     "ambiguous": 10,
-    "answerable": 54,
-    "unsupported": 19
+    "answerable": 56,
+    "unsupported": 23
   },
-  "curator_review_source_truth_count": 48,
+  "curator_review_source_truth_count": 54,
   "curator_review_source_truth_status_counts": {
-    "verified": 48
+    "verified": 54
   },
   "curator_review_source_truth_version_counts": {
-    "v159.3": 48
+    "v159.3": 54
   },
   "curator_review_benchmark_answer_vs_source_counts": {
     "conflicts_with_source": 8,
-    "matches_source": 40
+    "matches_source": 46
   },
   "curator_review_system_labels_assigned": 0,
   "curator_review_system_evidence_route_counts": {
@@ -91,31 +91,31 @@
   "review_governance": {
     "method": "single_reviewer_evidence_adjudication",
     "method_counts": {
-      "single_reviewer_evidence_adjudication": 114
+      "single_reviewer_evidence_adjudication": 120
     },
     "reviewer_count_counts": {
-      "1": 114
+      "1": 120
     },
     "reviewer_id_counts": {
-      "reviewer-01": 114
+      "reviewer-01": 120
     },
     "review_timestamp_status_counts": {
       "historical_review_time_not_recorded": 58,
-      "recorded": 56
+      "recorded": 62
     },
     "independent_second_review_required_counts": {
-      "false": 114
+      "false": 120
     },
     "inter_rater_reliability": "not_applicable"
   },
   "curator_review_labeled_version_environment_status_counts": {
-    "checked": 83
+    "checked": 89
   },
   "curator_review_knowledge_corpus_snapshot_revision_counts": {
-    "47969b3b71f84edbf1a882ce886f68e88536c19a": 83
+    "47969b3b71f84edbf1a882ce886f68e88536c19a": 89
   },
   "curator_review_knowledge_corpus_snapshot_sha256_counts": {
-    "ba04fdff967080f0236fc967dc86c752ded693cc384aac155d30479883c66e14": 83
+    "ba04fdff967080f0236fc967dc86c752ded693cc384aac155d30479883c66e14": 89
   },
   "inherited_pilot_primary_status_counts": {
     "inherited_curated_gold": 26
@@ -123,13 +123,13 @@
   "curator_review_split_label_counts": {
     "calibration": {
       "ambiguous": 7,
-      "answerable": 14,
-      "unsupported": 6
+      "answerable": 16,
+      "unsupported": 8
     },
     "validation": {
       "ambiguous": 3,
       "answerable": 40,
-      "unsupported": 13
+      "unsupported": 15
     }
   },
   "split_quality_requirements": {
@@ -144,18 +144,18 @@
     "maximum_single_label_share": 0.8
   },
   "curator_review_maximum_single_label_share": {
-    "calibration": 0.518519,
-    "validation": 0.714286
+    "calibration": 0.516129,
+    "validation": 0.689655
   },
   "minimum_split_size": 100,
   "target_split_sizes_met": false,
   "manifest_frozen": false,
   "manifest_freeze_status": "not_frozen",
   "manifest_frozen_at": null,
-  "unreviewed_candidate_count": 186,
+  "unreviewed_candidate_count": 180,
   "manifest_freeze_blockers": [
-    "Calibration/Validation sample or class minimums not met: calibration: total 27/100; calibration/answerable: 14/20; calibration/unsupported: 6/20; calibration/ambiguous: 7/20; validation: total 56/100; validation/unsupported: 13/20; validation/ambiguous: 3/20.",
-    "186 candidate records lack a final ledger disposition.",
+    "Calibration/Validation sample or class minimums not met: calibration: total 31/100; calibration/answerable: 16/20; calibration/unsupported: 8/20; calibration/ambiguous: 7/20; validation: total 58/100; validation/unsupported: 15/20; validation/ambiguous: 3/20.",
+    "180 candidate records lack a final ledger disposition.",
     "Historical review timestamps are missing and must be captured during final single-reviewer adjudication.",
     "Source inputs are not committed in a clean Git revision."
   ],

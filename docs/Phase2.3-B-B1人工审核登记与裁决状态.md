@@ -440,3 +440,35 @@ BENCH.0175 是本批的知识内部冲突：M07 说 `ucontrol unbind` 后 `@unit
 当前 Validation 的 `answerable` 已达到数量门槛，审核优先级应转向真实存在的 `unsupported` 与 `ambiguous` 候选；Calibration 仍需补充三个类别。优先按事实组处理 Validation 的控制流、读写感知、绘制文本及变量语义题，再按证据质量选择 Calibration 的电力与热、世界交互、方块与锚点组。主题计数只用于排队，不用于预设标签。
 
 Manifest 仍应为 `pilot_incomplete`；冻结、B2 阈值校准与 MCP 默认拒答变更继续禁止。58 条历史审核时间缺失保持原样；未跟踪的 Semantic Core 审计文档和 Mindustry-Source 无关改动均未纳入或修改。
+
+### 2026-12-02 批次：读写语义与记忆边界
+
+本批审查 6 条候选，优先处理 Validation 的读目标语义缺口，并同步审核 Calibration 的记忆边界题。Knowledge 判断固定使用活动索引 revision `47969b3b71f84edbf1a882ce886f68e88536c19a`、Corpus SHA-256 `ba04fdff967080f0236fc967dc86c752ded693cc384aac155d30479883c66e14`，范围为 `KB_ONLY_KNOWLEDGE=1` 的 Hybrid Top-5。源码事实单独核对 Mindustry-Source v159.3 commit `58118440b981e4f96f75491ba776ca19e6c7ff18`。审核人 `reviewer-01`，记录时间 `2026-12-02T10:16:18Z`。
+
+| 题目 | Split | Knowledge 标签 | 裁决与证据 |
+| --- | --- | --- | --- |
+| BENCH.0096 | Validation | `unsupported` | M04 只把 `read` 描述为读取 memory block；Hybrid Top-5 的其他命中讲变量空间和对象引用，没有说明 CharSequence 按字符索引并返回字符码。源码 `LExecutor.java:635-636` 单独证实答案。问题已限定目标类型，不属于歧义题。 |
+| BENCH.0097 | Validation | `unsupported` | 活动语料未说明 Seq 目标的索引读取、越界返回 null 或 query 结果取元素。Hybrid Top-5 未命中对应语义；源码 `LExecutor.java:637-638` 单独证实答案。题面条件明确，因此不标 `ambiguous`。 |
+| BENCH.0082 | Calibration | `answerable` | E03 line 113、M02 line 84 明确写出越界读回 null/Double.NaN 而不是 0；Hybrid Top-5 第 1 位命中 M02。源码 `MemoryBlock.java:64-69` 与之相符。 |
+| BENCH.0083 | Calibration | `answerable` | E03 line 113、M02 line 84 明确写出越界写静默丢弃；Hybrid Top-5 第 2、3 位命中 E03、M02。源码 `MemoryBlock.java:76-81` 与之相符。 |
+| BENCH.0084 | Calibration | `unsupported` | 检索结果涉及内存对象引用、world processor privilege 和 world memory，但没有跨队伍 memory 的 readable/writable 规则。源码 `MemoryBlock.java:60-73`、`LExecutor.java:626-632,658-665` 证明 Vanilla 下非 privileged 执行器跨队读写被拒绝，读回 null、写入无操作。标签只评价知识覆盖；DP/runtime 权限配置未评估。 |
+| BENCH.0098 | Calibration | `unsupported` | E03 line 111 与 AP-11 lines 130-132 说明 memory 只保存 double、不能保留对象引用，足以支持数值与对象的区分；但活动索引没有说明 `write` 调用 `value.num()` 或内容对象的数值转换。源码 `MemoryBlock.java:80` 独立验证该实现细节，不能替代 Knowledge 证据。 |
+
+本批新增 4 条 `unsupported`、2 条 `answerable`，没有新增 `ambiguous`。没有为满足 Validation 的歧义类别配额而把条件明确的读目标题改标为歧义。所有题目的 `system_answerability` 仍未评定；源码事实保存在独立的 `source_truth_review` 中。
+
+#### 本批结束后的真实数据状态
+
+| 指标 | 当前值 |
+| --- | ---: |
+| 审核账本 | 120 |
+| Knowledge 正式标签 | 89 |
+| 尚无账本终态的候选 | 180：Calibration 103，Validation 77 |
+| 候选 Fact Group | 70 |
+| 候选 Split 数量 | Calibration 151，Validation 149 |
+
+| Split | `answerable` | `unsupported` | `ambiguous` | 已标注 | 达到 100 条还需 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Calibration | 16 | 8 | 7 | 31 | 69 |
+| Validation | 40 | 15 | 3 | 58 | 42 |
+
+Calibration 的类别最低数量缺口为 29 条（还需 4 条 `answerable`、12 条 `unsupported`、13 条 `ambiguous`）；Validation 缺口为 22 条（还需 5 条 `unsupported`、17 条 `ambiguous`）。两个 Split 达到总量 100 还差 111 条有效标注。当前候选数量充足与否不改变证据门槛，仍需按事实组审核，并继续优先寻找 Validation 中真实的 `unsupported` 和 `ambiguous` 样本。Manifest 保持 `pilot_incomplete`，B2 阈值校准与 MCP 默认行为变更继续禁止。
