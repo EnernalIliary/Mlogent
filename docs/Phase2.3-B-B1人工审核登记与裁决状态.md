@@ -120,7 +120,7 @@
 
 8 条待查证已完成当前证据处置：BENCH.0004、.0060、.0078、.0202、.0262 为 Knowledge `answerable`；.0066 和原问题范围不清，标为 `ambiguous` 并保留修订题面；.0095、.0162 为 Knowledge `unsupported`。BENCH.0162 的 `BlockFlag` 枚举虽存在于 `knowledge/06-mlog/enums.json`，但该文件不在当前 Runtime 索引内，故只能由 Repository 路线回答。
 
-6 条未找到历史审核意见的记录已按当前证据重新审核，且未冒充为找回的用户反馈：BENCH.0253、.0281 为 `answerable`；.0055、.0187 为 `ambiguous`；.0181、.0192 为 `unsupported`。BENCH.0055 的冻结题库答案“恒为 false”与 `ConditionOp.test` 的源码特殊分支冲突；BENCH.0181 与 BENCH.0104 已确认是同一 maxGraphicsBuffer 事实组，均在 validation split。
+6 条未找到历史审核意见的记录已按当前证据重新审核，且未冒充为找回的用户反馈：BENCH.0253、.0281 为 `answerable`；.0055、.0187 为 `ambiguous`；.0181、.0192 为 `unsupported`。BENCH.0055 的冻结题库答案“恒为 false”与 `ConditionOp.test` 的源码特殊分支冲突；BENCH.0181 与 BENCH.0104 属于 maxGraphicsBuffer 处理器缓冲容量事实组；BENCH.0192 属于单独的 LogicDisplay 待处理队列容量事实组，两组都在 validation split。
 
 ### BENCH.0250 知识冲突记录
 
