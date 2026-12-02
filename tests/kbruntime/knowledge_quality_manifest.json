@@ -2,8 +2,8 @@
   "schema": "knowledge-quality-dataset-manifest/v1",
   "dataset_version": "pilot-0.5.0",
   "status": "pilot_incomplete",
-  "source_revision": "f5d72cf6ebda0c25d469fabce420cb1850f6fb88",
-  "source_worktree_dirty": true,
+  "source_revision": "12515450adb3b3f3e578f0453e2c64d4a41f6949",
+  "source_worktree_dirty": false,
   "source_gold_sha256": "56a5df33e66262a2a67d443d02e01c68e54f544aec7f4c4454caba38d9e8352b",
   "labels_sha256": "e2ab436ae5e42d96dd70da9406221c973c6a50f1fd9bf3bf3579c69f022a91fb",
   "candidate_pool_sha256": "64885848c839c647c284e9bb5f522b52a647f8acfce9097cf5e383c34ae0de03",
@@ -165,8 +165,7 @@
   "manifest_freeze_blockers": [
     "Calibration/Validation sample or class minimums not met: calibration: total 37/100; calibration/answerable: 18/20; calibration/unsupported: 9/20; calibration/ambiguous: 10/20; validation: total 94/100; validation/ambiguous: 7/20.",
     "140 candidate records lack a final ledger disposition.",
-    "Historical review timestamps are missing and must be captured during final single-reviewer adjudication.",
-    "Source inputs are not committed in a clean Git revision."
+    "Historical review timestamps are missing and must be captured during final single-reviewer adjudication."
   ],
   "threshold_calibration_permitted": false
 }
