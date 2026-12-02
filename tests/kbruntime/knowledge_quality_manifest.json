@@ -2,7 +2,7 @@
   "schema": "knowledge-quality-dataset-manifest/v1",
   "dataset_version": "pilot-0.5.0",
   "status": "pilot_incomplete",
-  "source_revision": "b7d1fa16c33043a8ff4c908109a1345d661fb3fc",
+  "source_revision": "7cd0c15fcf047b17d55d3314b4be04e9370b26cf",
   "source_worktree_dirty": false,
   "source_gold_sha256": "56a5df33e66262a2a67d443d02e01c68e54f544aec7f4c4454caba38d9e8352b",
   "labels_sha256": "e2ab436ae5e42d96dd70da9406221c973c6a50f1fd9bf3bf3579c69f022a91fb",
@@ -30,7 +30,7 @@
   "review_candidate_with_knowledge_source_citation": 300,
   "review_candidate_with_exact_answer_text_in_citing_doc": 59,
   "curator_review_ledger_count": 79,
-  "curator_review_ledger_sha256": "eb6d78948e7541f2ad1a99a6612762c8e2e97c85e1b825c7f7b50a36a1c88e4e",
+  "curator_review_ledger_sha256": "67c9c964f81ba7ec9335f65335263a17c6e0a5759512cdf2a530d2f5c2bb85d2",
   "curator_review_disposition_counts": {
     "candidate_confirmed": 20,
     "candidate_confirmed_vanilla": 1,
@@ -40,11 +40,11 @@
     "knowledge_answerability_adjudicated": 44
   },
   "curator_review_evidence_status_counts": {
-    "active_kb_direct_support_verified_scope_or_version_qualified": 21,
+    "active_kb_direct_support_verified_scope_or_version_qualified": 20,
     "active_kb_evidence_gap": 1,
     "active_kb_support_not_found": 1,
     "ambiguous_terms_need_context": 1,
-    "conflicting": 10,
+    "conflicting": 11,
     "not_yet_checked": 20,
     "repository_source_verified_knowledge_not_adjudicated": 15,
     "runtime_fact_verified_v160.7_active_kb_gap": 1,
