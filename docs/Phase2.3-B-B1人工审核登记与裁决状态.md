@@ -354,3 +354,36 @@ Manifest 仍为 `pilot_incomplete`，当前有 203 条候选尚无账本终态�
 Calibration 的类别最低数量缺口为 33 条（`answerable` 6、`unsupported` 14、`ambiguous` 13）；Validation 缺口为 25 条（`unsupported` 8、`ambiguous` 17）。两集合仍缺 127 条有效标注才达到各自总量 100。Knowledge Quality Manifest 仍须在数据批次提交后刷新；冻结与阈值校准继续禁止。
 
 单位控制主题未裁决候选现为 Calibration 0、Validation 6。工作区中未跟踪的 `docs/Mlog Semantic Core 架构审计报告.md` 未纳入本批；Mindustry-Source 内两处无关改动保持原样。
+
+### 2026-12-02 批次：Validation 单位控制
+
+本批审查剩余 6 条 Validation 单位控制候选。Knowledge 证据仍绑定活动索引 revision `47969b3b71f84edbf1a882ce886f68e88536c19a` 与 Corpus SHA-256 `ba04fdff967080f0236fc967dc86c752ded693cc384aac155d30479883c66e14`；使用 Knowledge-scope Hybrid Top-5。源码固定为 Mindustry-Source v159.3 commit `58118440b981e4f96f75491ba776ca19e6c7ff18`。审核人 `reviewer-01`，时间 `2026-12-02T09:32:38Z`。
+
+| 题目 | Knowledge 标签 | 裁决与证据 |
+| --- | --- | --- |
+| BENCH.0155 | `answerable` | M07 说明有效 `@unit` 是单位控制对象；同时列出非特权处理器的 `logicUnitControl` 门槛及 build/deconstruct 附加规则。候选指出 `ubind` 绑定是单位级必要条件，但不是完整的执行门禁。Hybrid Top-5 第 4 位命中 M07。 |
+| BENCH.0167 | `answerable` | M07 line 64 直接列出 `itemTake` 参数 `from、item、amount`；Hybrid Top-5 第 2 位命中 M07。 |
+| BENCH.0168 | `answerable` | M07 line 69 说明 `flag` 接收数字 `value` 并写入 `unit.flag`。语料有直接证据，但 Hybrid Top-5 未召回 M07，记录为检索未命中而非知识缺失。 |
+| BENCH.0169 | `answerable` | M07 lines 39-42 说明没有可绑定单位时 `@unit` 为 `null`，不会保留旧绑定；Hybrid Top-5 第 1 位命中。 |
+| BENCH.0172 | `answerable` | M07 line 66 说明 `takeUnits` 是布尔值：true 取单位，false 取建筑；Hybrid Top-5 第 1 位命中。 |
+| BENCH.0175 | `answerable` | E05 将 `@unit` 列为特殊内建变量，M02 说明它不能由 `set` 写入、只由 `ubind` 改写。候选补充“unbind 改写”与源码不符；M07 line 74 也与结构化 `instructions.json` lines 1394-1397 冲突。v159.3 源码的 unbind 分支只调用 `unit.resetController()`，不会清空 `@unit`。 |
+
+BENCH.0175 是本批的知识内部冲突：M07 说 `ucontrol unbind` 后 `@unit=null`，但结构化指令记录说 `@unit` 仍引用该单位；源码与结构化记录一致。账本保留两处知识证据及源码裁决，知识正文留待 Corpus Completion 阶段处理，本批不直接修改语料。BENCH.0168 则体现语料有答案而当前 Top-5 没找到的检索问题。
+
+#### 本批结束后的真实数据状态
+
+| 指标 | 当前值 |
+| --- | ---: |
+| 候选池 | 300 |
+| 审核账本 | 109 |
+| Knowledge 正式标签 | 79 |
+| 尚无账本终态的候选 | 191：Calibration 107，Validation 84 |
+| 候选 Fact Group | 70 |
+| 候选 Split 数量 | Calibration 151，Validation 149 |
+
+| Split | `answerable` | `unsupported` | `ambiguous` | 已标注 | 达到 100 条还需 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Calibration | 14 | 6 | 7 | 27 | 73 |
+| Validation | 37 | 12 | 3 | 52 | 48 |
+
+类别最低数量缺口没有因本批增加 answerable 而改变：Calibration 仍需 6 条 `answerable`、14 条 `unsupported`、13 条 `ambiguous`；Validation 仍需 8 条 `unsupported`、17 条 `ambiguous`。达到两个 Split 总量门槛还差 121 条有效标注。单位控制主题的候选现已全部裁决；Manifest 仍未冻结，阈值校准仍禁止。
