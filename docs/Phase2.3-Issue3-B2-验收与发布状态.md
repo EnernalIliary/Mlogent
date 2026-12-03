@@ -62,7 +62,7 @@ Calibration 仅用于离线阈值扫描，选中信号为 `candidate_term_covera
 - KB Runtime：23/23 PASS。
 - `knowledge/tools/check_kb.py --strict`：PASS，0 errors、333 warnings。
 - `knowledge/tools/build_index.py --check --quiet`：PASS。
-- Repo Manifest：提交前按新文件清单更新并核验。
+- Repo Manifest：PASS，395 个文件与 `MANIFEST.repo.sha256` 一致。
 - `git diff --check`：提交前核验。
 
 ## 发布阻塞与最小解除材料
