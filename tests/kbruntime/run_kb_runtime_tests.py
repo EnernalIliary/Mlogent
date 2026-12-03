@@ -182,8 +182,9 @@ class IndexBuildTests(unittest.TestCase):
         conn.execute("INSERT INTO fts(rowid,text,heading,path) VALUES(1,?,?,?)",
                      (text, "test", "knowledge/test.md"))
         conn.executemany("INSERT INTO index_meta(key,value) VALUES(?,?)", [
-            ("schema_version", "2"), ("chunker_version", "test"),
-            ("embedding_model", "test-model"), ("corpus_manifest_sha256", "b" * 64),
+                ("schema_version", "2"), ("chunker_version", "test"),
+                ("embedding_model", "test-model"), ("embedding_dimensions", "3"),
+                ("corpus_manifest_sha256", "b" * 64),
                 ("source_revision", "test-revision"), ("source_worktree_dirty", "0")])
         conn.commit(); conn.close()
 
@@ -239,6 +240,22 @@ class IndexBuildTests(unittest.TestCase):
             conn.execute("update index_meta set value='1' where key='source_worktree_dirty'")
             conn.commit(); conn.close()
             with self.assertRaisesRegex(ValueError, "dirty source worktree"):
+                publish_db.validate(staged)
+
+    def test_publish_refuses_sparse_only_or_wrong_dimension_vectors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            staged = Path(directory) / "staged.sqlite3"
+            self._make_publishable(staged, "new staged fact text")
+            conn = sqlite3.connect(staged)
+            conn.execute("update index_meta set value='0' where key='embedding_dimensions'")
+            conn.commit(); conn.close()
+            with self.assertRaisesRegex(ValueError, "sparse-only staging"):
+                publish_db.validate(staged)
+
+            conn = sqlite3.connect(staged)
+            conn.execute("update index_meta set value='2' where key='embedding_dimensions'")
+            conn.commit(); conn.close()
+            with self.assertRaisesRegex(ValueError, "do not match embedding_dimensions"):
                 publish_db.validate(staged)
 
 

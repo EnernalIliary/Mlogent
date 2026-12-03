@@ -37,15 +37,29 @@ def validate(path: Path, *, require_runtime_schema: bool = True) -> dict:
             raise ValueError(f"FTS row count differs from chunks: {fts} != {chunks}")
         columns = {row[1] for row in cx.execute("pragma table_info(chunks)")}
         if require_runtime_schema:
-            if not {"meta_json", "content_hash"} <= columns or "index_meta" not in tables:
+            if not {"vec", "meta_json", "content_hash"} <= columns or "index_meta" not in tables:
                 raise ValueError("staged database is missing Knowledge Runtime metadata schema")
             meta = dict(cx.execute("select key,value from index_meta"))
             for key in ("schema_version", "chunker_version", "embedding_model",
-                        "corpus_manifest_sha256", "source_revision", "source_worktree_dirty"):
+                        "embedding_dimensions", "corpus_manifest_sha256", "source_revision",
+                        "source_worktree_dirty"):
                 if not meta.get(key):
                     raise ValueError(f"index provenance is missing {key}")
             if meta["source_worktree_dirty"] != "0":
                 raise ValueError("refusing to publish an index built from a dirty source worktree")
+            try:
+                dimensions = int(meta["embedding_dimensions"])
+            except (TypeError, ValueError) as exc:
+                raise ValueError("embedding_dimensions must be a positive integer") from exc
+            if dimensions <= 0:
+                raise ValueError("embedding_dimensions must be positive; sparse-only staging is not publishable")
+            bad_vectors = cx.execute(
+                "select count(*) from chunks where length(vec) != ?", (dimensions * 4,)
+            ).fetchone()[0]
+            if bad_vectors:
+                raise ValueError(
+                    f"{bad_vectors} chunk vectors do not match embedding_dimensions={dimensions}"
+                )
             code = cx.execute("select count(*) from chunks where kind='code'").fetchone()[0]
             if code:
                 raise ValueError(f"knowledge index contains {code} repository-code chunks")
