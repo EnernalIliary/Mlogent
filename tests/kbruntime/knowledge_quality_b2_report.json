@@ -1,6 +1,6 @@
 {
   "schema": "knowledge-quality-b2-evaluation/v1",
-  "generated_at": "2026-12-03T04:25:36.721355+00:00",
+  "generated_at": "2026-12-03T08:25:43.367556+00:00",
   "manifest": {
     "dataset_version": "knowledge-quality-b2-v1.0.0",
     "parent_dataset_version": "pilot-0.5.0",
@@ -817,11 +817,71 @@
       "answerable_count": 176,
       "evidence_paths_are_file_level_targets": true
     },
-    "dense_status": "SKIP",
-    "hybrid_status": "SKIP",
-    "dense_hybrid_skip_reason": "No real embedding model/cache is installed; this staging has zero-dimensional vectors and is evaluated only through its real FTS5 path.",
-    "original_active_sqlite_available": false,
-    "original_active_compare_status": "SKIP",
+    "dense_status": "NOT_RUN_IN_THIS_CHECKOUT",
+    "hybrid_status": "NOT_RUN_IN_THIS_CHECKOUT",
+    "dense_hybrid_checkout_note": "This staging has zero-dimensional vectors; Dense/Hybrid were not run by this checkout.",
+    "original_active_sqlite_available_in_checkout": false,
+    "original_active_compare_status_in_checkout": "NOT_RUN_IN_THIS_CHECKOUT",
+    "reported_local_acceptance": {
+      "status": "PASS_REPORTED",
+      "verified_by_current_process": false,
+      "evidence_url": "https://github.com/IliaryLS/Mlogent/issues/3#issuecomment-7371634414",
+      "source": "Issue #3 local acceptance comment; local-only files were not available in this checkout",
+      "model_probe": {
+        "status": "PASS_REPORTED",
+        "model": "BAAI/bge-small-zh-v1.5",
+        "dimensions": 512,
+        "onnx_weights_verified": true
+      },
+      "original_active_index": {
+        "status": "PASS_REPORTED",
+        "readonly_integrity_check": "PASS_REPORTED",
+        "sha256_unchanged_before_after": true
+      },
+      "active_to_b1_replay": {
+        "status": "PASS_REPORTED",
+        "query_count": 318,
+        "modes": [
+          "sparse",
+          "dense",
+          "hybrid"
+        ],
+        "ranking_changes": 0,
+        "top1_path_changes": 0
+      },
+      "b1_to_b2_replay": {
+        "status": "PASS_REPORTED",
+        "query_count": 318,
+        "modes": [
+          "sparse",
+          "dense",
+          "hybrid"
+        ],
+        "bounded_corpus_changes": 3
+      },
+      "b2_router_validation": {
+        "status": "RUN_REPORTED",
+        "sample_count": 137,
+        "metrics_are_router_metrics_not_answer_correctness": true,
+        "modes": {
+          "sparse": {
+            "macro_f1": 0.385,
+            "ambiguous_recall": 0.2
+          },
+          "dense": {
+            "macro_f1": 0.311,
+            "ambiguous_recall": 0.1
+          },
+          "hybrid": {
+            "macro_f1": 0.306,
+            "ambiguous_recall": 0.15
+          }
+        }
+      },
+      "publisher_validation": "PASS_REPORTED",
+      "production_publish": "NOT_RUN",
+      "final_answer_quality": "NOT_RUN"
+    },
     "publisher_gate": {
       "status": "BLOCKED",
       "publishable": false,
@@ -830,7 +890,7 @@
     "logical_content_diff": {
       "status": "PASS",
       "comparison": "logical chunk content, metadata and anchors; ignores SQLite row ids, raw source hashes and vectors",
-      "baseline_vector_note": "B1 proof staging stores one-dimensional placeholder vectors; they are not accepted as a real BAAI embedding or Dense/Hybrid evidence.",
+      "baseline_vector_note": "Logical-content comparison excludes vectors. Baseline index metadata reports embedding_model=BAAI/bge-small-zh-v1.5, embedding_dimensions=1; this comparison does not validate vector authenticity or Dense/Hybrid behavior.",
       "baseline_metadata": {
         "source_revision": "47969b3b71f84edbf1a882ce886f68e88536c19a",
         "corpus_manifest_sha256": "eb6a94e90ae444d2918fc672fb2be48b469b55618ff20abac02791c822c3cc25",

@@ -50,6 +50,9 @@ EXPECTED_RAW_COUNTS = {
 }
 MINIMUM_PER_CLASS = 20
 FEATURES = ("top1_raw_score", "score_margin", "top1_cosine", "candidate_term_coverage")
+LOCAL_ACCEPTANCE_URL = (
+    "https://github.com/IliaryLS/Mlogent/issues/3#issuecomment-7371634414"
+)
 
 
 def _sha(data: bytes) -> str:
@@ -205,6 +208,63 @@ def _logical_index(database: Path) -> tuple[dict, dict[str, list], dict]:
     return meta, dict(by_path), {"integrity": integrity, "chunks": chunk_count, "fts": fts_count}
 
 
+def _vector_metadata_note(metadata: dict) -> str:
+    model = metadata.get("embedding_model") or "unknown"
+    dimensions = metadata.get("embedding_dimensions") or "unknown"
+    return (
+        "Logical-content comparison excludes vectors. Baseline index metadata reports "
+        f"embedding_model={model}, embedding_dimensions={dimensions}; this comparison "
+        "does not validate vector authenticity or Dense/Hybrid behavior."
+    )
+
+
+def _reported_local_acceptance() -> dict:
+    """External local acceptance evidence; this checkout did not verify its files."""
+    return {
+        "status": "PASS_REPORTED",
+        "verified_by_current_process": False,
+        "evidence_url": LOCAL_ACCEPTANCE_URL,
+        "source": "Issue #3 local acceptance comment; local-only files were not available in this checkout",
+        "model_probe": {
+            "status": "PASS_REPORTED",
+            "model": "BAAI/bge-small-zh-v1.5",
+            "dimensions": 512,
+            "onnx_weights_verified": True,
+        },
+        "original_active_index": {
+            "status": "PASS_REPORTED",
+            "readonly_integrity_check": "PASS_REPORTED",
+            "sha256_unchanged_before_after": True,
+        },
+        "active_to_b1_replay": {
+            "status": "PASS_REPORTED",
+            "query_count": 318,
+            "modes": ["sparse", "dense", "hybrid"],
+            "ranking_changes": 0,
+            "top1_path_changes": 0,
+        },
+        "b1_to_b2_replay": {
+            "status": "PASS_REPORTED",
+            "query_count": 318,
+            "modes": ["sparse", "dense", "hybrid"],
+            "bounded_corpus_changes": 3,
+        },
+        "b2_router_validation": {
+            "status": "RUN_REPORTED",
+            "sample_count": 137,
+            "metrics_are_router_metrics_not_answer_correctness": True,
+            "modes": {
+                "sparse": {"macro_f1": 0.385, "ambiguous_recall": 0.20},
+                "dense": {"macro_f1": 0.311, "ambiguous_recall": 0.10},
+                "hybrid": {"macro_f1": 0.306, "ambiguous_recall": 0.15},
+            },
+        },
+        "publisher_validation": "PASS_REPORTED",
+        "production_publish": "NOT_RUN",
+        "final_answer_quality": "NOT_RUN",
+    }
+
+
 def logical_content_diff(baseline: Path, staging: Path) -> dict:
     old_meta, old_paths, old_stats = _logical_index(baseline)
     new_meta, new_paths, new_stats = _logical_index(staging)
@@ -220,7 +280,7 @@ def logical_content_diff(baseline: Path, staging: Path) -> dict:
                   and old_stats["chunks"] == old_stats["fts"]
                   and new_stats["chunks"] == new_stats["fts"] else "FAIL",
         "comparison": "logical chunk content, metadata and anchors; ignores SQLite row ids, raw source hashes and vectors",
-        "baseline_vector_note": "B1 proof staging stores one-dimensional placeholder vectors; they are not accepted as a real BAAI embedding or Dense/Hybrid evidence.",
+        "baseline_vector_note": _vector_metadata_note(old_meta),
         "baseline_metadata": {key: old_meta.get(key) for key in (
             "source_revision", "corpus_manifest_sha256", "chunker_version", "embedding_model", "embedding_dimensions")},
         "staging_metadata": {key: new_meta.get(key) for key in (
@@ -289,6 +349,15 @@ def replay_sparse_baseline(baseline: Path, staging: Path, *, k: int = 6) -> dict
         "no_hit_staging": sum(not new_results[row["id"]] for row in records),
         "changed_queries": changes,
     }
+
+
+def baseline_comparison_reports(baseline: Path | None, staging: Path) -> tuple[dict, dict]:
+    if baseline is None:
+        return (
+            {"status": "SKIP", "reason": "No prior logical staging database was supplied."},
+            {"status": "SKIP", "reason": "No prior logical staging database was supplied."},
+        )
+    return replay_sparse_baseline(baseline, staging), logical_content_diff(baseline, staging)
 
 
 def _signal_snapshot(query: str, hits: list[dict], mode: str) -> dict:
@@ -611,12 +680,9 @@ def evaluate(database: Path, *, mode: str = "sparse", baseline: Path | None = No
     except Exception as exc:
         publication = {"status": "BLOCKED", "publishable": False, "reason": str(exc)}
 
-    replay = replay_sparse_baseline(baseline, database) if baseline else {
-        "status": "SKIP", "reason": "No prior logical staging database was supplied."
-    }
-    chunk_diff = logical_content_diff(baseline, database) if baseline else {
-        {"status": "SKIP", "reason": "No prior logical staging database was supplied."}
-    }
+    replay, chunk_diff = baseline_comparison_reports(baseline, database)
+    active_index = ROOT / "out/_kb/kb.sqlite3"
+    local_acceptance = _reported_local_acceptance()
 
     return {
         "schema": "knowledge-quality-b2-evaluation/v1",
@@ -633,11 +699,17 @@ def evaluate(database: Path, *, mode: str = "sparse", baseline: Path | None = No
             "selected_feature_holdout_regression": selected["holdout_regression"],
             "feature_scans": scans,
             "retrieval": retrieval,
-            "dense_status": "SKIP" if dimensions == 0 else "NOT_RUN",
-            "hybrid_status": "SKIP" if dimensions == 0 else "NOT_RUN",
-            "dense_hybrid_skip_reason": "No real embedding model/cache is installed; this staging has zero-dimensional vectors and is evaluated only through its real FTS5 path." if dimensions == 0 else None,
-            "original_active_sqlite_available": (ROOT / "out/_kb/kb.sqlite3").is_file(),
-            "original_active_compare_status": "SKIP" if not (ROOT / "out/_kb/kb.sqlite3").is_file() else "NOT_RUN",
+            "dense_status": ("RUN" if mode in {"dense", "hybrid"} else "NOT_RUN") if dimensions > 0 else "NOT_RUN_IN_THIS_CHECKOUT",
+            "hybrid_status": ("RUN" if mode == "hybrid" else "NOT_RUN") if dimensions > 0 else "NOT_RUN_IN_THIS_CHECKOUT",
+            "dense_hybrid_checkout_note": (
+                "This staging has zero-dimensional vectors; Dense/Hybrid were not run by this checkout."
+                if dimensions == 0 else "Dense/Hybrid status reflects the selected mode for this report."
+            ),
+            "original_active_sqlite_available_in_checkout": active_index.is_file(),
+            "original_active_compare_status_in_checkout": (
+                "NOT_RUN_BY_B2_EVALUATOR" if active_index.is_file() else "NOT_RUN_IN_THIS_CHECKOUT"
+            ),
+            "reported_local_acceptance": local_acceptance,
             "publisher_gate": publication,
             "logical_content_diff": chunk_diff,
             "sparse_replay_318": replay,

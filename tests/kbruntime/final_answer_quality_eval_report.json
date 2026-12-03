@@ -1,0 +1,26 @@
+{
+  "schema": "final-answer-quality-evaluation/v1",
+  "status": "NOT_RUN",
+  "slice_version": "final-answer-quality-slice-v1.0.0",
+  "slice_sha256": "e4e7accb197552d45970bb8ba86b1162d0e173681d3454e258319601454deeb4",
+  "parent_b2_corpus_sha256": "6319a0a6bb8a73068c811074a972de7d37cb3182b7b4fa70a1b715b5aeb41e99",
+  "sample_count": 15,
+  "answer_count": 0,
+  "reason": "No real final-answer generation outputs were supplied; no outputs were simulated.",
+  "metrics": {
+    "route_compliance": {
+      "status": "NOT_RUN"
+    },
+    "answer_correctness": {
+      "status": "NOT_RUN"
+    },
+    "citation_path_range_and_anchor": {
+      "status": "NOT_RUN"
+    },
+    "faithfulness_unsupported_claims": {
+      "status": "NOT_RUN"
+    }
+  },
+  "model_judge": "not used; human evidence review is required",
+  "items": []
+}

@@ -5,6 +5,7 @@ from collections import Counter, defaultdict
 import sys
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/kbruntime"))
@@ -74,6 +75,53 @@ class KnowledgeQualityB2Tests(unittest.TestCase):
         self.assertEqual(manifest["curator_review_explicit_disposition_count"], 300)
         self.assertEqual(manifest["curator_review_disposition_counts"]["duplicate_or_topic_overlap"], 28)
         self.assertEqual(manifest["curator_review_disposition_counts"]["cross_split_overlap_excluded"], 4)
+
+    def test_evaluate_without_baseline_returns_two_skip_reports(self):
+        database = Path("unused-staging.sqlite3")
+        snapshot = b2.corpus_snapshot()
+        metadata = {
+            "corpus_manifest_sha256": snapshot["corpus_sha256"],
+            "source_revision": "a" * 40,
+            "source_worktree_dirty": "0",
+            "embedding_dimensions": "0",
+        }
+        with (
+            patch.object(b2, "_read_meta", return_value=metadata),
+            patch.object(b2, "corpus_snapshot", return_value=snapshot),
+            patch.object(b2.kb, "_search_unlocked", return_value=[]),
+            patch.object(b2.publish_db, "validate"),
+        ):
+            report = b2.evaluate(database)
+        self.assertEqual(report["evaluation"]["sparse_replay_318"]["status"], "SKIP")
+        self.assertEqual(report["evaluation"]["logical_content_diff"]["status"], "SKIP")
+        self.assertEqual(report["evaluation"]["dense_status"], "NOT_RUN_IN_THIS_CHECKOUT")
+        self.assertEqual(
+            report["evaluation"]["original_active_compare_status_in_checkout"],
+            "NOT_RUN_IN_THIS_CHECKOUT",
+        )
+        self.assertEqual(
+            report["evaluation"]["reported_local_acceptance"]["status"], "PASS_REPORTED"
+        )
+
+    def test_explicit_baseline_comparisons_are_preserved(self):
+        baseline, staging = Path("b1.sqlite3"), Path("b2.sqlite3")
+        with (
+            patch.object(b2, "replay_sparse_baseline", return_value={"status": "PASS"}) as replay,
+            patch.object(b2, "logical_content_diff", return_value={"status": "PASS"}) as diff,
+        ):
+            reports = b2.baseline_comparison_reports(baseline, staging)
+        replay.assert_called_once_with(baseline, staging)
+        diff.assert_called_once_with(baseline, staging)
+        self.assertEqual(reports, ({"status": "PASS"}, {"status": "PASS"}))
+
+    def test_vector_note_uses_metadata_without_placeholder_claim(self):
+        note = b2._vector_metadata_note({
+            "embedding_model": "BAAI/bge-small-zh-v1.5",
+            "embedding_dimensions": "512",
+        })
+        self.assertIn("embedding_dimensions=512", note)
+        self.assertIn("BAAI/bge-small-zh-v1.5", note)
+        self.assertNotIn("placeholder", note.casefold())
 
 
 if __name__ == "__main__":

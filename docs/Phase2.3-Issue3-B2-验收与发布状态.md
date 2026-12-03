@@ -21,7 +21,7 @@ B2 正式语料摘要为 `6319a0a6bb8a73068c811074a972de7d37cb3182b7b4fa70a1b715
 - 处理器本地 graphics buffer 上限为 256 条命令；LogicDisplay 队列上限为 1024 条。`drawflush` 只传输队列剩余容量并清空处理器缓冲区。
 - 对应的 v160.7 运行时事实没有据此推断或声称。
 
-隔离 Sparse staging：SQLite `integrity_check=ok`，2160 chunks 与 2160 FTS 行一致，覆盖 130 个输入路径和 20 个结构化数据表。与 B1 逻辑 staging 比较，Chunk 数由 2159 变为 2160；逻辑内容变化仅落在上述三条路径。比较忽略 SQLite 行 ID、原始来源哈希和向量。旧 B1 对照库虽然带有模型名元数据，但其中是一维占位向量，不是可供 Dense/Hybrid 验收的真实模型索引。
+隔离 Sparse staging：SQLite `integrity_check=ok`，2160 chunks 与 2160 FTS 行一致，覆盖 130 个输入路径和 20 个结构化数据表。与 B1 逻辑 staging 比较，Chunk 数由 2159 变为 2160；逻辑内容变化仅落在上述三条路径。比较忽略 SQLite 行 ID、原始来源哈希和向量。本报告中的云端 B1 proof staging 元数据显示 1 维，不能据此证明真实向量或 Dense/Hybrid 行为；这与本地验收记录中使用的真实 512 维 B1/B2 索引是不同环境和不同文件。
 
 318 条查询重放在两个隔离 Sparse staging 之间完成：32 条 Top-6 排序发生变化，2 条首位路径变化，前后各有 11 条无命中。该重放基线是 B1 逻辑 staging，不是原活动库；不能据此声称检索质量或原活动索引等价。
 
@@ -50,23 +50,26 @@ Calibration 仅用于离线阈值扫描，选中信号为 `candidate_term_covera
 | Fact Group 泄漏 | PASS | 0 个 Fact Group 跨 B2 评估角色 |
 | B1/B2 逻辑 Chunk 与 318 条 Sparse 重放 | PASS | 差异已逐项记录，基线不包含真实向量或原活动库 |
 | `knowledge/index.json` 生成一致性 | PASS | 已按当前语料重新生成并通过 `build_index.py --check` |
-| Dense / Hybrid 真实模型验收 | SKIP | 当前环境没有 `BAAI/bge-small-zh-v1.5` 权重/缓存 |
-| 原活动 SQLite 对照 | SKIP | `out/_kb/kb.sqlite3` 不在当前工作区 |
-| 正式数据库发布门禁 | BLOCKED | staging 为 Sparse-only，`embedding_dimensions=0`；发布器要求正维度并逐 Chunk 校验向量长度 |
-| 生产知识库更新 | 未执行 | 没有发布绕过；当前 active 数据库未被覆盖或替换 |
+| 本地 Dense / Hybrid 真实模型验收 | PASS_REPORTED | Issue #3 验收评论报告已用真实 BAAI 512 维权重完成；云端本轮没有读取本地缓存或数据库 |
+| 本地 Active→B1 对照 | PASS_REPORTED | Issue #3 验收评论报告 Sparse/Dense/Hybrid 各回放 318 条查询，排名变化和 Top-1 路径变化均为 0 |
+| 当前云端 checkout 的 Dense / Hybrid | NOT RUN | 本次云端 B2 staging 为零维；不将云端缺文件状态混写成本地验收未完成 |
+| 当前云端 checkout 的活动 SQLite 对照 | NOT RUN | `out/_kb/kb.sqlite3` 不在本 checkout；外部本地只读验收状态见 Issue #3 评论 |
+| 当前云端 sparse staging 发布门禁 | BLOCKED | 此 staging `embedding_dimensions=0`；发布器拒绝零维向量库。Issue #3 评论另报告真实本地 staging 的 `publish_db.validate` 通过 |
+| 生产知识库发布 | NOT RUN | 未执行生产发布或覆盖活动库；本地只读验收和 staging validate 不等于已发布 |
 
 ## 测试
 
-- B2 结构回归：7/7 PASS。
+- B2 结构回归：原 PR #4 验收为 7/7；Issue #5 修复后为 10/10 PASS。
+- 最终答案质量 slice/harness：5/5 PASS；真实生成答案评测 NOT RUN。
 - Knowledge Quality：6/6 PASS。
 - KB Runtime：23/23 PASS。
 - Resource Scheduler：14/14 PASS；Workflow DB：13/13 PASS。
-- `python gate.py`：PASS，57/67 passed、9 SKIP（外部项目/工具缺失）、1 WARN（当前工作区没有 active SQLite）；无 FAIL。
+- `python gate.py`：PR #4 旧基线结果为 57/67 passed、9 SKIP（外部项目/工具缺失）、1 WARN（旧云端 checkout 没有 active SQLite）；Issue #5 未重跑整仓 gate。
 - `knowledge/tools/check_kb.py --strict`：PASS，0 errors、333 warnings。
 - `knowledge/tools/build_index.py --check --quiet`：PASS。
-- Repo Manifest：PASS，395 个文件与 `MANIFEST.repo.sha256` 一致。
-- `git diff --check`：提交前核验。
+- Repo Manifest：Issue #5 更新后 400/400 PASS。
+- `git diff --check`：Issue #5 改动后 PASS。
 
 ## 发布阻塞与最小解除材料
 
-正式发布仍被真实性门禁阻断。需要提供可校验的 `BAAI/bge-small-zh-v1.5` 本地模型缓存/文件（含模型权重、配置和 tokenizer 文件），以及原活动 `out/_kb/kb.sqlite3` 或其完整只读导出。之后在隔离 staging 中用真实模型重建，运行 Dense/Hybrid 与原活动索引对照，确认每条向量尺寸匹配，再执行发布器；当前环境不得将一维占位库或 Sparse-only 库发布为正式知识库。
+Issue #3 的本地验收评论已记录真实模型、活动 SQLite、Sparse/Dense/Hybrid 回放和本地 staging validate 的结果；云端 checkout 不包含这些本地文件，因而本轮不能独立重读或复现它们。云端 sparse-only staging 仍被发布器拒绝。生产发布状态保持 NOT RUN；本地 validate PASS_REPORTED 不能当作生产发布完成。
