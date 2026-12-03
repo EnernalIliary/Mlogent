@@ -1,6 +1,6 @@
 {
  "version": "1",
- "generated": "2026-11-29T14:19:55+08:00",
+ "generated": "2026-12-03T04:21:02+00:00",
  "root": "knowledge",
  "read_order": [
   "index.json",
@@ -2067,10 +2067,28 @@
  ],
  "evidence": [
   {
+   "path": "knowledge/08-evidence/CHEAT.md",
+   "kind": "top",
+   "bytes": 17078,
+   "desc": "top"
+  },
+  {
+   "path": "knowledge/08-evidence/README.md",
+   "kind": "top",
+   "bytes": 278,
+   "desc": "top"
+  },
+  {
    "path": "knowledge/08-evidence/anti-patterns.md",
    "kind": "top",
    "bytes": 10621,
    "desc": "top"
+  },
+  {
+   "path": "knowledge/08-evidence/bench/README.md",
+   "kind": "bench",
+   "bytes": 50388,
+   "desc": "benchmark questions"
   },
   {
    "path": "knowledge/08-evidence/bench/final_ab.json",
@@ -2101,23 +2119,11 @@
    "lines": 300
   },
   {
-   "path": "knowledge/08-evidence/bench/README.md",
-   "kind": "bench",
-   "bytes": 51086,
-   "desc": "benchmark questions"
-  },
-  {
    "path": "knowledge/08-evidence/bench/source_kind.json",
    "kind": "bench",
    "bytes": 38191,
    "desc": "benchmark questions",
    "entries": 4
-  },
-  {
-   "path": "knowledge/08-evidence/CHEAT.md",
-   "kind": "top",
-   "bytes": 17078,
-   "desc": "top"
   },
   {
    "path": "knowledge/08-evidence/claims-excluded.jsonl",
@@ -2139,6 +2145,12 @@
    "bytes": 13812,
    "desc": "top",
    "entries": 30
+  },
+  {
+   "path": "knowledge/08-evidence/probes/README.md",
+   "kind": "probes",
+   "bytes": 6233,
+   "desc": "probe scripts"
   },
   {
    "path": "knowledge/08-evidence/probes/out/L1-01.txt",
@@ -2381,22 +2393,10 @@
    "desc": "probe scripts"
   },
   {
-   "path": "knowledge/08-evidence/probes/README.md",
-   "kind": "probes",
-   "bytes": 6233,
-   "desc": "probe scripts"
-  },
-  {
    "path": "knowledge/08-evidence/probes/run-latest.log",
    "kind": "probes",
    "bytes": 3304,
    "desc": "probe scripts"
-  },
-  {
-   "path": "knowledge/08-evidence/README.md",
-   "kind": "top",
-   "bytes": 278,
-   "desc": "top"
   }
  ],
  "evidence_dirs": [
@@ -2404,8 +2404,8 @@
    "path": "knowledge/08-evidence/bench/",
    "kind": "bench",
    "desc": "benchmark questions",
-   "files": 32,
-   "bytes": 2284039
+   "files": 25,
+   "bytes": 2178273
   },
   {
    "path": "knowledge/08-evidence/probes/",
