@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -59,11 +60,11 @@ class QualityGateTests(unittest.TestCase):
         self.assertEqual(result["status"], "calibration_not_permitted")
         self.assertFalse(result["manifest_frozen"])
 
-    def test_manifest_blocks_freeze_until_samples_and_evidence_are_complete(self):
+    def test_manifest_counts_benchmark_and_challenge_separately(self):
         result = build()
 
         self.assertFalse(result["manifest_frozen"])
-        self.assertFalse(result["target_split_sizes_met"])
+        self.assertTrue(result["target_split_sizes_met"])
         self.assertEqual(result["review_governance"]["inter_rater_reliability"], "not_applicable")
         self.assertEqual(result["curator_review_split_label_counts"]["calibration"], {
             "ambiguous": 14, "answerable": 81, "unsupported": 31,
@@ -79,7 +80,12 @@ class QualityGateTests(unittest.TestCase):
         self.assertEqual(result["review_candidate_topic_group_count"], 96)
         self.assertIn("ambiguous", result["split_quality_requirements"]["minimum_per_label"])
         self.assertFalse(any("timestamps" in blocker for blocker in result["manifest_freeze_blockers"]))
-        self.assertTrue(any("mixed Knowledge snapshots" in blocker for blocker in result["manifest_freeze_blockers"]))
+        self.assertEqual(result["ambiguity_challenge"]["split_label_counts"], {
+            "calibration": {"ambiguous": 6}, "validation": {"ambiguous": 9},
+        })
+        self.assertEqual(result["combined_split_label_counts"]["calibration"]["ambiguous"], 20)
+        self.assertEqual(result["combined_split_label_counts"]["validation"]["ambiguous"], 20)
+        self.assertFalse(any("mixed Knowledge snapshots" in blocker for blocker in result["manifest_freeze_blockers"]))
         self.assertEqual(result["unreviewed_candidate_count"], 0)
 
     def test_scored_rows_require_one_complete_clean_snapshot(self):
@@ -105,9 +111,10 @@ class QualityGateTests(unittest.TestCase):
             missing = dict(item, knowledge_corpus_snapshot=None)
             self.assertRegex(knowledge_snapshot_blockers([dirty, missing])[0], "2 scored")
 
-    def test_manifest_freeze_flag_refuses_incomplete_dataset(self):
-        with self.assertRaisesRegex(ValueError, "cannot freeze knowledge-quality dataset"):
-            build(freeze=True)
+    def test_manifest_freeze_flag_refuses_missing_challenge(self):
+        with patch("build_quality_manifest.CHALLENGE_LEDGER", ROOT / "missing-challenge.jsonl"):
+            with self.assertRaisesRegex(ValueError, "class minimums"):
+                build(freeze=True)
 
 
 if __name__ == "__main__":

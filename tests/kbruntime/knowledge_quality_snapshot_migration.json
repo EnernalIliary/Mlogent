@@ -1,0 +1,1006 @@
+{
+  "schema": "knowledge-quality-snapshot-migration/v1",
+  "reviewer_id": "reviewer-01",
+  "verified_at": "2026-12-03T03:15:55+00:00",
+  "evidence_url": "https://github.com/EnernalIliary/Mlogent/issues/2#issuecomment-7366211274",
+  "original_snapshot": {
+    "scope": "knowledge",
+    "source_revision": "47969b3b71f84edbf1a882ce886f68e88536c19a",
+    "corpus_sha256": "ba04fdff967080f0236fc967dc86c752ded693cc384aac155d30479883c66e14",
+    "source_worktree_dirty": false
+  },
+  "formal_snapshot": {
+    "scope": "knowledge",
+    "source_revision": "47969b3b71f84edbf1a882ce886f68e88536c19a",
+    "corpus_sha256": "eb6a94e90ae444d2918fc672fb2be48b469b55618ff20abac02791c822c3cc25",
+    "source_worktree_dirty": false
+  },
+  "chunker_version": "kb-chunker-v2",
+  "logical_chunks_sha256": "b1c1f6447a2dcef2ea0fe1dbbbb73cd658de5854239dfd3b4a19d3e032c42cd0",
+  "chunk_count": 2159,
+  "sparse_query_count": 318,
+  "sparse_query_differences": 0,
+  "verification_scope": "Exact input reconstruction and actual Chunker, structured summaries, metadata and sparse replay; original SQLite dense/hybrid not compared.",
+  "benchmark_ledger_sha256": "2cf947a8b2a15dcbb39faaf3969a2ec33004e49faad8fe38ce9569cec304bdf5",
+  "covered_benchmark_ids": [
+    "BENCH.0001",
+    "BENCH.0002",
+    "BENCH.0003",
+    "BENCH.0005",
+    "BENCH.0008",
+    "BENCH.0009",
+    "BENCH.0010",
+    "BENCH.0011",
+    "BENCH.0013",
+    "BENCH.0014",
+    "BENCH.0015",
+    "BENCH.0021",
+    "BENCH.0023",
+    "BENCH.0024",
+    "BENCH.0025",
+    "BENCH.0026",
+    "BENCH.0030",
+    "BENCH.0031",
+    "BENCH.0032",
+    "BENCH.0033",
+    "BENCH.0034",
+    "BENCH.0035",
+    "BENCH.0036",
+    "BENCH.0037",
+    "BENCH.0039",
+    "BENCH.0040",
+    "BENCH.0042",
+    "BENCH.0044",
+    "BENCH.0045",
+    "BENCH.0046",
+    "BENCH.0049",
+    "BENCH.0050",
+    "BENCH.0051",
+    "BENCH.0052",
+    "BENCH.0053",
+    "BENCH.0054",
+    "BENCH.0056",
+    "BENCH.0057",
+    "BENCH.0058",
+    "BENCH.0059",
+    "BENCH.0062",
+    "BENCH.0064",
+    "BENCH.0065",
+    "BENCH.0066",
+    "BENCH.0068",
+    "BENCH.0070",
+    "BENCH.0071",
+    "BENCH.0072",
+    "BENCH.0073",
+    "BENCH.0075",
+    "BENCH.0076",
+    "BENCH.0077",
+    "BENCH.0078",
+    "BENCH.0079",
+    "BENCH.0080",
+    "BENCH.0081",
+    "BENCH.0082",
+    "BENCH.0083",
+    "BENCH.0084",
+    "BENCH.0087",
+    "BENCH.0088",
+    "BENCH.0089",
+    "BENCH.0090",
+    "BENCH.0091",
+    "BENCH.0094",
+    "BENCH.0096",
+    "BENCH.0097",
+    "BENCH.0098",
+    "BENCH.0100",
+    "BENCH.0101",
+    "BENCH.0103",
+    "BENCH.0106",
+    "BENCH.0107",
+    "BENCH.0108",
+    "BENCH.0109",
+    "BENCH.0110",
+    "BENCH.0111",
+    "BENCH.0112",
+    "BENCH.0113",
+    "BENCH.0114",
+    "BENCH.0115",
+    "BENCH.0116",
+    "BENCH.0117",
+    "BENCH.0118",
+    "BENCH.0119",
+    "BENCH.0120",
+    "BENCH.0121",
+    "BENCH.0122",
+    "BENCH.0123",
+    "BENCH.0124",
+    "BENCH.0125",
+    "BENCH.0126",
+    "BENCH.0127",
+    "BENCH.0128",
+    "BENCH.0129",
+    "BENCH.0130",
+    "BENCH.0131",
+    "BENCH.0132",
+    "BENCH.0133",
+    "BENCH.0134",
+    "BENCH.0135",
+    "BENCH.0136",
+    "BENCH.0138",
+    "BENCH.0139",
+    "BENCH.0140",
+    "BENCH.0141",
+    "BENCH.0142",
+    "BENCH.0144",
+    "BENCH.0145",
+    "BENCH.0146",
+    "BENCH.0147",
+    "BENCH.0148",
+    "BENCH.0149",
+    "BENCH.0151",
+    "BENCH.0152",
+    "BENCH.0153",
+    "BENCH.0154",
+    "BENCH.0155",
+    "BENCH.0156",
+    "BENCH.0157",
+    "BENCH.0158",
+    "BENCH.0159",
+    "BENCH.0160",
+    "BENCH.0161",
+    "BENCH.0163",
+    "BENCH.0164",
+    "BENCH.0165",
+    "BENCH.0166",
+    "BENCH.0167",
+    "BENCH.0168",
+    "BENCH.0169",
+    "BENCH.0170",
+    "BENCH.0171",
+    "BENCH.0172",
+    "BENCH.0173",
+    "BENCH.0174",
+    "BENCH.0175",
+    "BENCH.0177",
+    "BENCH.0182",
+    "BENCH.0183",
+    "BENCH.0184",
+    "BENCH.0185",
+    "BENCH.0186",
+    "BENCH.0190",
+    "BENCH.0191",
+    "BENCH.0192",
+    "BENCH.0193",
+    "BENCH.0194",
+    "BENCH.0199",
+    "BENCH.0200",
+    "BENCH.0201",
+    "BENCH.0203",
+    "BENCH.0204",
+    "BENCH.0205",
+    "BENCH.0207",
+    "BENCH.0208",
+    "BENCH.0209",
+    "BENCH.0210",
+    "BENCH.0212",
+    "BENCH.0213",
+    "BENCH.0214",
+    "BENCH.0215",
+    "BENCH.0218",
+    "BENCH.0219",
+    "BENCH.0220",
+    "BENCH.0221",
+    "BENCH.0223",
+    "BENCH.0224",
+    "BENCH.0225",
+    "BENCH.0226",
+    "BENCH.0229",
+    "BENCH.0237",
+    "BENCH.0238",
+    "BENCH.0239",
+    "BENCH.0245",
+    "BENCH.0247",
+    "BENCH.0256",
+    "BENCH.0258",
+    "BENCH.0259",
+    "BENCH.0260",
+    "BENCH.0261",
+    "BENCH.0262",
+    "BENCH.0263",
+    "BENCH.0265",
+    "BENCH.0266",
+    "BENCH.0270",
+    "BENCH.0272",
+    "BENCH.0273",
+    "BENCH.0274",
+    "BENCH.0275",
+    "BENCH.0276",
+    "BENCH.0277",
+    "BENCH.0278",
+    "BENCH.0279",
+    "BENCH.0280",
+    "BENCH.0281",
+    "BENCH.0286"
+  ],
+  "sources": [
+    {
+      "path": "Logic/逻辑代码规范.md",
+      "chunks": 20,
+      "original_sha256": "130c2323acd474c84f4cd9d362685df4c6c6470aa22f0f46a534a85b6d5c729e",
+      "formal_sha256": "130c2323acd474c84f4cd9d362685df4c6c6470aa22f0f46a534a85b6d5c729e"
+    },
+    {
+      "path": "README.md",
+      "chunks": 11,
+      "original_sha256": "959d1524a69bc2373dd87683b76f3dfff4f4fee0f3d6190b20e385abda79826c",
+      "formal_sha256": "959d1524a69bc2373dd87683b76f3dfff4f4fee0f3d6190b20e385abda79826c"
+    },
+    {
+      "path": "docs/断言表.md",
+      "chunks": 119,
+      "original_sha256": "7a4af37e8b8e9257f21f414b13e55806a2c4aac322a4a8d3b44293a5f4c09a53",
+      "formal_sha256": "7a4af37e8b8e9257f21f414b13e55806a2c4aac322a4a8d3b44293a5f4c09a53"
+    },
+    {
+      "path": "docs/验证记录.md",
+      "chunks": 91,
+      "original_sha256": "fe32729e0985c67973380ce29e165c8312111046116795b69d57f4fff7574314",
+      "formal_sha256": "fe32729e0985c67973380ce29e165c8312111046116795b69d57f4fff7574314"
+    },
+    {
+      "path": "dsh-preset-mlog/README.md",
+      "chunks": 6,
+      "original_sha256": "ba2680431f5edffe6298571a9222a43a5450c389867861cb85623b45e6d83db5",
+      "formal_sha256": "7a38906246188bf1aa8a0ca8db6118388e5349a207865a88f6d1fa706806ab7d"
+    },
+    {
+      "path": "knowledge/00-data/blocks.json",
+      "chunks": 81,
+      "original_sha256": "6288456b270a3ddd43463a12f9c78f679aa3e19a0908e01aa4875b6ba46a47b1",
+      "formal_sha256": "6288456b270a3ddd43463a12f9c78f679aa3e19a0908e01aa4875b6ba46a47b1"
+    },
+    {
+      "path": "knowledge/00-data/bullets.json",
+      "chunks": 23,
+      "original_sha256": "fd8ed02a5145883286b28c9e268b37b036b981c01ef93a6bb98749e7f4d488f9",
+      "formal_sha256": "fd8ed02a5145883286b28c9e268b37b036b981c01ef93a6bb98749e7f4d488f9"
+    },
+    {
+      "path": "knowledge/00-data/constants_rules_difficulty_drill_heat.json",
+      "chunks": 11,
+      "original_sha256": "7c9de1d29d23c5f839bc8d229ff0d8118fceae3600a68c09e002ad806522ba1d",
+      "formal_sha256": "7c9de1d29d23c5f839bc8d229ff0d8118fceae3600a68c09e002ad806522ba1d"
+    },
+    {
+      "path": "knowledge/00-data/en_titles.json",
+      "chunks": 18,
+      "original_sha256": "315f5d0ee50b12cc7dd672c7b784f45bf5e2307c08135e5cacf0013f10dff955",
+      "formal_sha256": "315f5d0ee50b12cc7dd672c7b784f45bf5e2307c08135e5cacf0013f10dff955"
+    },
+    {
+      "path": "knowledge/00-data/formulas.json",
+      "chunks": 16,
+      "original_sha256": "0700a9bdb9fd90da1eca679cb5697f74106f52a927fcaca44999388d48c60355",
+      "formal_sha256": "0700a9bdb9fd90da1eca679cb5697f74106f52a927fcaca44999388d48c60355"
+    },
+    {
+      "path": "knowledge/00-data/items.json",
+      "chunks": 4,
+      "original_sha256": "c7f14c1123690e4e27bec8432e4856dc6e40187fb69057c80b074a97e45ad585",
+      "formal_sha256": "c7f14c1123690e4e27bec8432e4856dc6e40187fb69057c80b074a97e45ad585"
+    },
+    {
+      "path": "knowledge/00-data/liquids.json",
+      "chunks": 2,
+      "original_sha256": "1b1873f8ff6db75b2efa35f98221d9ea3387c68827f4810f9c1c81cdf6ba37b0",
+      "formal_sha256": "1b1873f8ff6db75b2efa35f98221d9ea3387c68827f4810f9c1c81cdf6ba37b0"
+    },
+    {
+      "path": "knowledge/00-data/rt_list_Difficulty.json",
+      "chunks": 1,
+      "original_sha256": "a3c485a4ad7ef16310929001b399539d5b78918f379dbe866856105144d15a21",
+      "formal_sha256": "a3c485a4ad7ef16310929001b399539d5b78918f379dbe866856105144d15a21"
+    },
+    {
+      "path": "knowledge/00-data/rt_list_LogicBlock.json",
+      "chunks": 1,
+      "original_sha256": "9c4285e61a363df61c1a141f596ba811916d157639a3159d389236d701143166",
+      "formal_sha256": "9c4285e61a363df61c1a141f596ba811916d157639a3159d389236d701143166"
+    },
+    {
+      "path": "knowledge/00-data/rt_list_Rules.json",
+      "chunks": 1,
+      "original_sha256": "672a48c18b7fb10fb5eefb1fcf2742ba39f0a4daf4be31f71341a8b0a3ec7b1f",
+      "formal_sha256": "672a48c18b7fb10fb5eefb1fcf2742ba39f0a4daf4be31f71341a8b0a3ec7b1f"
+    },
+    {
+      "path": "knowledge/00-data/rt_list_SpawnGroup.json",
+      "chunks": 1,
+      "original_sha256": "a7220f38a6b6550433e4f1fa7c356d1802f793947e0caf6e4ef2c6ab19cf4626",
+      "formal_sha256": "a7220f38a6b6550433e4f1fa7c356d1802f793947e0caf6e4ef2c6ab19cf4626"
+    },
+    {
+      "path": "knowledge/00-data/rt_list_StatusEffect.json",
+      "chunks": 1,
+      "original_sha256": "42dcd7483ea705dda0c30fece054d62548ff32f350ac92ce604f2a66d6741351",
+      "formal_sha256": "42dcd7483ea705dda0c30fece054d62548ff32f350ac92ce604f2a66d6741351"
+    },
+    {
+      "path": "knowledge/00-data/rt_list_WaveSpawner.json",
+      "chunks": 1,
+      "original_sha256": "5f7b27d83eccd13209e89c29ffbefd9bb0e818182c77404302209b22c40bcd8a",
+      "formal_sha256": "5f7b27d83eccd13209e89c29ffbefd9bb0e818182c77404302209b22c40bcd8a"
+    },
+    {
+      "path": "knowledge/00-data/rt_values_raw.json",
+      "chunks": 2,
+      "original_sha256": "ec00bd2ce48323d03502e46bd27aa815a1ed315590ea8d037d7ca95d1e4504d5",
+      "formal_sha256": "ec00bd2ce48323d03502e46bd27aa815a1ed315590ea8d037d7ca95d1e4504d5"
+    },
+    {
+      "path": "knowledge/00-data/rules.json",
+      "chunks": 11,
+      "original_sha256": "7fb575ca97bbcfa6393c2bb690a821720ebfdce5348beba61862dedb365e47ad",
+      "formal_sha256": "7fb575ca97bbcfa6393c2bb690a821720ebfdce5348beba61862dedb365e47ad"
+    },
+    {
+      "path": "knowledge/00-data/src_anchors.json",
+      "chunks": 19,
+      "original_sha256": "393a8d69e9b5c4be93f23e1fd3cb674fb1e87ee6ce88891e46a3fe617fc8c77a",
+      "formal_sha256": "393a8d69e9b5c4be93f23e1fd3cb674fb1e87ee6ce88891e46a3fe617fc8c77a"
+    },
+    {
+      "path": "knowledge/00-data/status.json",
+      "chunks": 5,
+      "original_sha256": "9ecb4eb7de7c5508a763e7c4a26d3a0ddcf7ebd8a09f453d16b41a2d31cdac25",
+      "formal_sha256": "9ecb4eb7de7c5508a763e7c4a26d3a0ddcf7ebd8a09f453d16b41a2d31cdac25"
+    },
+    {
+      "path": "knowledge/00-data/turret_shots.json",
+      "chunks": 5,
+      "original_sha256": "06aad0984d2cb8bb366fc700bea627ef7a41162725ee025b172e403ec2020886",
+      "formal_sha256": "06aad0984d2cb8bb366fc700bea627ef7a41162725ee025b172e403ec2020886"
+    },
+    {
+      "path": "knowledge/00-data/turrets.json",
+      "chunks": 6,
+      "original_sha256": "28197da66f0dc2cf425791866b9ea9a4b5f91e276a7a2eccf8f1a59bf0da5fe1",
+      "formal_sha256": "28197da66f0dc2cf425791866b9ea9a4b5f91e276a7a2eccf8f1a59bf0da5fe1"
+    },
+    {
+      "path": "knowledge/00-data/units.json",
+      "chunks": 11,
+      "original_sha256": "35936994560f2d48a8dff7d58d7fd8fe188a10db215998c3ff7f6ca2b36496bd",
+      "formal_sha256": "35936994560f2d48a8dff7d58d7fd8fe188a10db215998c3ff7f6ca2b36496bd"
+    },
+    {
+      "path": "knowledge/01-execution/E01-执行模型与预算.md",
+      "chunks": 11,
+      "original_sha256": "9051d3a557545893e4d9c469ff849b173c2a3aae92a6442aa736143ed57adbde",
+      "formal_sha256": "9051d3a557545893e4d9c469ff849b173c2a3aae92a6442aa736143ed57adbde"
+    },
+    {
+      "path": "knowledge/01-execution/E02-指令语义陷阱.md",
+      "chunks": 13,
+      "original_sha256": "bb886235d10bf2b1f5c10b8335c3aef04c2303c188ac84b47172dd0804700088",
+      "formal_sha256": "bb886235d10bf2b1f5c10b8335c3aef04c2303c188ac84b47172dd0804700088"
+    },
+    {
+      "path": "knowledge/01-execution/E03-变量与内存边界.md",
+      "chunks": 13,
+      "original_sha256": "cafbe213f24e3d669753b4611db500402f5a5d73439e4098aa413de4e33c65d4",
+      "formal_sha256": "cafbe213f24e3d669753b4611db500402f5a5d73439e4098aa413de4e33c65d4"
+    },
+    {
+      "path": "knowledge/01-execution/E04-时间与wait精度.md",
+      "chunks": 12,
+      "original_sha256": "ca9b5fd7cf251ac4827659487dd843aff0fbaff7f37039953d896bc0e854ed27",
+      "formal_sha256": "ca9b5fd7cf251ac4827659487dd843aff0fbaff7f37039953d896bc0e854ed27"
+    },
+    {
+      "path": "knowledge/01-execution/E05-链接与@常量.md",
+      "chunks": 13,
+      "original_sha256": "6bf0e866d39bf4682b340527c655d71cd264b4802e29891f58748d70e5a90106",
+      "formal_sha256": "6bf0e866d39bf4682b340527c655d71cd264b4802e29891f58748d70e5a90106"
+    },
+    {
+      "path": "knowledge/01-execution/E06-跨版本差异.md",
+      "chunks": 12,
+      "original_sha256": "81e31e49c83ce09ab19a638dd2b5202630bd63ed8274a7e01bcf04a977ce3e4b",
+      "formal_sha256": "81e31e49c83ce09ab19a638dd2b5202630bd63ed8274a7e01bcf04a977ce3e4b"
+    },
+    {
+      "path": "knowledge/02-world/W01-blocks-multiblock-anchor.md",
+      "chunks": 14,
+      "original_sha256": "65394ca7f97989ad20a29530a65cd939dd81900dcf5d784f58fa7d21c5c4603e",
+      "formal_sha256": "65394ca7f97989ad20a29530a65cd939dd81900dcf5d784f58fa7d21c5c4603e"
+    },
+    {
+      "path": "knowledge/02-world/W02-crafting-recipes.md",
+      "chunks": 18,
+      "original_sha256": "2c7d6b801f4a55639957731e33da61f0198a91839fae43db54cc4f669a246965",
+      "formal_sha256": "2c7d6b801f4a55639957731e33da61f0198a91839fae43db54cc4f669a246965"
+    },
+    {
+      "path": "knowledge/02-world/W03-power.md",
+      "chunks": 17,
+      "original_sha256": "96221440d9cb0f9be669e91f3f9d5552e8bd1c582ea8380ff47eb545c3789ddd",
+      "formal_sha256": "96221440d9cb0f9be669e91f3f9d5552e8bd1c582ea8380ff47eb545c3789ddd"
+    },
+    {
+      "path": "knowledge/02-world/W04-liquids.md",
+      "chunks": 19,
+      "original_sha256": "2105fd5a7f8b833c331379c85cbaccc6ed5cb0cb74ffb4cdca97bbd43cc3d9ad",
+      "formal_sha256": "2105fd5a7f8b833c331379c85cbaccc6ed5cb0cb74ffb4cdca97bbd43cc3d9ad"
+    },
+    {
+      "path": "knowledge/02-world/W05-heat.md",
+      "chunks": 17,
+      "original_sha256": "b4f1a498b3d20e22b20562f35d11212bb8bd023c8c02bbf1e2e8c1a31a2f8a59",
+      "formal_sha256": "b4f1a498b3d20e22b20562f35d11212bb8bd023c8c02bbf1e2e8c1a31a2f8a59"
+    },
+    {
+      "path": "knowledge/02-world/W06-logistics.md",
+      "chunks": 20,
+      "original_sha256": "542336ccb1481c49ec9c82289a0bdb18dca2c5eb775cbc985ba357e59152ffa9",
+      "formal_sha256": "542336ccb1481c49ec9c82289a0bdb18dca2c5eb775cbc985ba357e59152ffa9"
+    },
+    {
+      "path": "knowledge/02-world/W07-drills-resources.md",
+      "chunks": 22,
+      "original_sha256": "f0c730e62b64379303d9a840cbe3543672f1689d6dd1a6777582d2ba5f6379ea",
+      "formal_sha256": "f0c730e62b64379303d9a840cbe3543672f1689d6dd1a6777582d2ba5f6379ea"
+    },
+    {
+      "path": "knowledge/02-world/W08-payloads.md",
+      "chunks": 23,
+      "original_sha256": "330df8f0bcbf1d2c4770aa18a9a0bf5aaeaa4a808409248f8bb28342f2aa71ab",
+      "formal_sha256": "330df8f0bcbf1d2c4770aa18a9a0bf5aaeaa4a808409248f8bb28342f2aa71ab"
+    },
+    {
+      "path": "knowledge/02-world/W09-terrain.md",
+      "chunks": 18,
+      "original_sha256": "b4638e0e806442f80be95899e4499e797729a0ad87e9f6eccab228189cf33928",
+      "formal_sha256": "b4638e0e806442f80be95899e4499e797729a0ad87e9f6eccab228189cf33928"
+    },
+    {
+      "path": "knowledge/02-world/W10-storage.md",
+      "chunks": 17,
+      "original_sha256": "f5d834cbd7c7e7838ed7c41c9ae17ec083d1fb50ce4b25adc646aa8ecade29ac",
+      "formal_sha256": "f5d834cbd7c7e7838ed7c41c9ae17ec083d1fb50ce4b25adc646aa8ecade29ac"
+    },
+    {
+      "path": "knowledge/02-world/W11-block-state.md",
+      "chunks": 19,
+      "original_sha256": "5b5119d26ffe90eab764319206a64409edcd4f7b2ec780ed5bb1c69683f1b4af",
+      "formal_sha256": "5b5119d26ffe90eab764319206a64409edcd4f7b2ec780ed5bb1c69683f1b4af"
+    },
+    {
+      "path": "knowledge/02-world/W12-sandbox-editor.md",
+      "chunks": 13,
+      "original_sha256": "d673f7d61259d8b8b9181f1b0c6b30b5804eb73db0545d2c8a7962711c4a3ac2",
+      "formal_sha256": "d673f7d61259d8b8b9181f1b0c6b30b5804eb73db0545d2c8a7962711c4a3ac2"
+    },
+    {
+      "path": "knowledge/02-world/W13-name-blocks-terrain.md",
+      "chunks": 13,
+      "original_sha256": "6f4e264e309e4633d74ca2dc30ad775835de97abe6b2232a8b53eb351e8b9db2",
+      "formal_sha256": "6f4e264e309e4633d74ca2dc30ad775835de97abe6b2232a8b53eb351e8b9db2"
+    },
+    {
+      "path": "knowledge/02-world/W14-name-blocks-industry.md",
+      "chunks": 15,
+      "original_sha256": "a238712b06a39d2e35eb8276fc3de9ab6c26d9ed153ab39d95b746cec511962c",
+      "formal_sha256": "a238712b06a39d2e35eb8276fc3de9ab6c26d9ed153ab39d95b746cec511962c"
+    },
+    {
+      "path": "knowledge/02-world/W15-name-blocks-combat.md",
+      "chunks": 15,
+      "original_sha256": "666c78b625cb068d98e8ee1264764a397183d89f86d775871c829fb1d0e67d2b",
+      "formal_sha256": "666c78b625cb068d98e8ee1264764a397183d89f86d775871c829fb1d0e67d2b"
+    },
+    {
+      "path": "knowledge/02-world/W16-name-items.md",
+      "chunks": 11,
+      "original_sha256": "658890dbee86fa3ad8ec29a05031956fbc7b151540420eb06d449a6e8530560f",
+      "formal_sha256": "658890dbee86fa3ad8ec29a05031956fbc7b151540420eb06d449a6e8530560f"
+    },
+    {
+      "path": "knowledge/03-combat/C01-damage-pipeline.md",
+      "chunks": 14,
+      "original_sha256": "cf2e3766f9e4e5d02e25e0acb2158290c6eb5a6cf857aed0e9e61a4dac19eaa2",
+      "formal_sha256": "cf2e3766f9e4e5d02e25e0acb2158290c6eb5a6cf857aed0e9e61a4dac19eaa2"
+    },
+    {
+      "path": "knowledge/03-combat/C02-turrets.md",
+      "chunks": 15,
+      "original_sha256": "c3b782332b171ad334e740f0814f3d88fe1534d17aeb2a65fd48176a1280c152",
+      "formal_sha256": "c3b782332b171ad334e740f0814f3d88fe1534d17aeb2a65fd48176a1280c152"
+    },
+    {
+      "path": "knowledge/03-combat/C03-bullets.md",
+      "chunks": 12,
+      "original_sha256": "8e81264d3b79a3ccb43c786ba6a0d60105fd658c6efce2a6b5efa057ca1371c5",
+      "formal_sha256": "8e81264d3b79a3ccb43c786ba6a0d60105fd658c6efce2a6b5efa057ca1371c5"
+    },
+    {
+      "path": "knowledge/03-combat/C04-status.md",
+      "chunks": 13,
+      "original_sha256": "66cb4c682e536c1e6162190d8af6aadcff55aa951b82e849b908554401f28372",
+      "formal_sha256": "66cb4c682e536c1e6162190d8af6aadcff55aa951b82e849b908554401f28372"
+    },
+    {
+      "path": "knowledge/03-combat/C05-armor.md",
+      "chunks": 16,
+      "original_sha256": "5664f20abd495f2ea0d1f3394e8152613e828d7704d67a43f440bddec4ed5577",
+      "formal_sha256": "5664f20abd495f2ea0d1f3394e8152613e828d7704d67a43f440bddec4ed5577"
+    },
+    {
+      "path": "knowledge/03-combat/C06-unit-weapons.md",
+      "chunks": 16,
+      "original_sha256": "8ab04aaf81ffd7177dd7a72590c1c10208a5f34cc8b5f0072c910398c6e772fd",
+      "formal_sha256": "8ab04aaf81ffd7177dd7a72590c1c10208a5f34cc8b5f0072c910398c6e772fd"
+    },
+    {
+      "path": "knowledge/03-combat/C07-support.md",
+      "chunks": 11,
+      "original_sha256": "25150771065e105c53f40ed1c247ab34d930df92c8292c562610d956f4af8a19",
+      "formal_sha256": "25150771065e105c53f40ed1c247ab34d930df92c8292c562610d956f4af8a19"
+    },
+    {
+      "path": "knowledge/03-combat/C08-waves.md",
+      "chunks": 13,
+      "original_sha256": "2e70f4eddc10548d54afb65f6bf4c41be8d92cacae5374929fc22dbd45d06b32",
+      "formal_sha256": "2e70f4eddc10548d54afb65f6bf4c41be8d92cacae5374929fc22dbd45d06b32"
+    },
+    {
+      "path": "knowledge/03-combat/C09-defense.md",
+      "chunks": 17,
+      "original_sha256": "21b20d9a80c61e0eef44c9fef7c732b827dbf77da3b30a83a4bda481e9903b73",
+      "formal_sha256": "21b20d9a80c61e0eef44c9fef7c732b827dbf77da3b30a83a4bda481e9903b73"
+    },
+    {
+      "path": "knowledge/03-combat/C10-numbers.md",
+      "chunks": 15,
+      "original_sha256": "29dca54aeaac7b5d1f261a4e2477b184d22e7912d53c5c698726b5473b902173",
+      "formal_sha256": "29dca54aeaac7b5d1f261a4e2477b184d22e7912d53c5c698726b5473b902173"
+    },
+    {
+      "path": "knowledge/03-combat/C11-turret-verdict.md",
+      "chunks": 11,
+      "original_sha256": "2fd904bf679fa9867acd7fafaacd9ea2a75cb3c409dea21f4c70a32aa9587148",
+      "formal_sha256": "2fd904bf679fa9867acd7fafaacd9ea2a75cb3c409dea21f4c70a32aa9587148"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T101-duo.md",
+      "chunks": 9,
+      "original_sha256": "68ad1a3172a9f8e6be1239475e3746d69bf904f190d762f7e1ebd5332d43b86a",
+      "formal_sha256": "68ad1a3172a9f8e6be1239475e3746d69bf904f190d762f7e1ebd5332d43b86a"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T102-scatter.md",
+      "chunks": 9,
+      "original_sha256": "3fce3ea2bf1fe8a9fd8aaa4e8f632c27e8f60f19904fd6c75b5daff34f89be6a",
+      "formal_sha256": "3fce3ea2bf1fe8a9fd8aaa4e8f632c27e8f60f19904fd6c75b5daff34f89be6a"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T103-scorch.md",
+      "chunks": 9,
+      "original_sha256": "d614ae9cf9eb61fa8de8470e2ceb4f2551f19044ee37402bcf9fbd04e7aa7862",
+      "formal_sha256": "d614ae9cf9eb61fa8de8470e2ceb4f2551f19044ee37402bcf9fbd04e7aa7862"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T104-hail.md",
+      "chunks": 9,
+      "original_sha256": "307b4948048abca9c2076faaa7b94514cd09202b64ca65d03a1414f2a164ff02",
+      "formal_sha256": "307b4948048abca9c2076faaa7b94514cd09202b64ca65d03a1414f2a164ff02"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T105-wave.md",
+      "chunks": 10,
+      "original_sha256": "44be85aa2510b5a6759631fd7c51862d49cc0edd3f8810a104c2be32fb639ed5",
+      "formal_sha256": "44be85aa2510b5a6759631fd7c51862d49cc0edd3f8810a104c2be32fb639ed5"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T106-lancer.md",
+      "chunks": 10,
+      "original_sha256": "0fbec89e78a054ebc792e5715a3280ea5543a57d302ef15db12ad1d9f729bee5",
+      "formal_sha256": "0fbec89e78a054ebc792e5715a3280ea5543a57d302ef15db12ad1d9f729bee5"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T107-arc.md",
+      "chunks": 10,
+      "original_sha256": "5862d9a034ecb3c530915bcb4ebcc529719ab94a619da8a5cc8accc48ce76599",
+      "formal_sha256": "5862d9a034ecb3c530915bcb4ebcc529719ab94a619da8a5cc8accc48ce76599"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T108-parallax.md",
+      "chunks": 10,
+      "original_sha256": "7e8ba949b7a37a68a2c0fb53eeb92497cc837988746d0a4aa97f6c5ef46b53c7",
+      "formal_sha256": "7e8ba949b7a37a68a2c0fb53eeb92497cc837988746d0a4aa97f6c5ef46b53c7"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T109-swarmer.md",
+      "chunks": 9,
+      "original_sha256": "b16d5ee5cae2da94be62faa2f0b90f3f25f07e1e7b5d5c9aa8dc35858654adcb",
+      "formal_sha256": "b16d5ee5cae2da94be62faa2f0b90f3f25f07e1e7b5d5c9aa8dc35858654adcb"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T110-salvo.md",
+      "chunks": 9,
+      "original_sha256": "2f6b84fc74867950483a4cbebc6c3f5270a6ac4651ca77f264c4e523f2fcb564",
+      "formal_sha256": "2f6b84fc74867950483a4cbebc6c3f5270a6ac4651ca77f264c4e523f2fcb564"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T111-segment.md",
+      "chunks": 10,
+      "original_sha256": "2ec2f1067178599ba7dec25da13aa25855571890aa59e6e42943208c7584dd61",
+      "formal_sha256": "2ec2f1067178599ba7dec25da13aa25855571890aa59e6e42943208c7584dd61"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T112-tsunami.md",
+      "chunks": 10,
+      "original_sha256": "9c13abcc60b7d9a9f4b25a04fc3e20edef8c43f59731de94a16356d329612d1c",
+      "formal_sha256": "9c13abcc60b7d9a9f4b25a04fc3e20edef8c43f59731de94a16356d329612d1c"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T113-fuse.md",
+      "chunks": 9,
+      "original_sha256": "c5f4c028374eb952273313e4442745a0452cb28b5dd6d42f2796e4a01a01750e",
+      "formal_sha256": "c5f4c028374eb952273313e4442745a0452cb28b5dd6d42f2796e4a01a01750e"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T114-ripple.md",
+      "chunks": 9,
+      "original_sha256": "fb50e53f5a4347d11aa8b97fc77207f7a9281fad046b6ed45aa9b36730f7a5da",
+      "formal_sha256": "fb50e53f5a4347d11aa8b97fc77207f7a9281fad046b6ed45aa9b36730f7a5da"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T115-cyclone.md",
+      "chunks": 9,
+      "original_sha256": "3258477c7c42972dcf6663f402394be057a52058d94b24cfd645ba1d475d8979",
+      "formal_sha256": "3258477c7c42972dcf6663f402394be057a52058d94b24cfd645ba1d475d8979"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T116-foreshadow.md",
+      "chunks": 9,
+      "original_sha256": "d186c7477880eea7c2629714cf54c34dbdcfa4c83dc3e6f80f2b3ce4b8119436",
+      "formal_sha256": "d186c7477880eea7c2629714cf54c34dbdcfa4c83dc3e6f80f2b3ce4b8119436"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T117-spectre.md",
+      "chunks": 9,
+      "original_sha256": "89d0dca3523fb7116132d2bc55f8eb7e550513771504a8705a2759b6e0ab80e0",
+      "formal_sha256": "89d0dca3523fb7116132d2bc55f8eb7e550513771504a8705a2759b6e0ab80e0"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T118-meltdown.md",
+      "chunks": 10,
+      "original_sha256": "1e7ff6357d961b0413f2848f6ceb4b97515817a9a95e08c7d0123102588e9ee5",
+      "formal_sha256": "1e7ff6357d961b0413f2848f6ceb4b97515817a9a95e08c7d0123102588e9ee5"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T201-breach.md",
+      "chunks": 9,
+      "original_sha256": "ccad0e07482b3cd92b0b009b7c8f6cd1196d639a36e7ea31eb4d30162cdf3d11",
+      "formal_sha256": "ccad0e07482b3cd92b0b009b7c8f6cd1196d639a36e7ea31eb4d30162cdf3d11"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T202-diffuse.md",
+      "chunks": 9,
+      "original_sha256": "280a5945c127553ef41c3928863b3bbe22c5513b88edea617a4428febc45eedc",
+      "formal_sha256": "280a5945c127553ef41c3928863b3bbe22c5513b88edea617a4428febc45eedc"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T203-sublimate.md",
+      "chunks": 10,
+      "original_sha256": "83c9d34b53a2967106d74e266a3ffb05ea7ec030cc69f52ef293f86b4bb11ba6",
+      "formal_sha256": "83c9d34b53a2967106d74e266a3ffb05ea7ec030cc69f52ef293f86b4bb11ba6"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T204-titan.md",
+      "chunks": 9,
+      "original_sha256": "df6313e3315ee7d4248a581c85cf068c26883c31e0113e9e7a0b6bf9314df67d",
+      "formal_sha256": "df6313e3315ee7d4248a581c85cf068c26883c31e0113e9e7a0b6bf9314df67d"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T205-disperse.md",
+      "chunks": 9,
+      "original_sha256": "2cba1e3d07a30affc00ab8694b70b3ae5a4d0bac5f85e0c8797dc54ffc42904a",
+      "formal_sha256": "2cba1e3d07a30affc00ab8694b70b3ae5a4d0bac5f85e0c8797dc54ffc42904a"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T206-afflict.md",
+      "chunks": 10,
+      "original_sha256": "b84ce979db4cf2e8d938e3df9cf7da4e3c1c34e31c9d199ea83cffce708da7d1",
+      "formal_sha256": "b84ce979db4cf2e8d938e3df9cf7da4e3c1c34e31c9d199ea83cffce708da7d1"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T207-lustre.md",
+      "chunks": 10,
+      "original_sha256": "00917bc0b812cf912472e338238aba6642da512c7752b3b8ebc21be72a275032",
+      "formal_sha256": "00917bc0b812cf912472e338238aba6642da512c7752b3b8ebc21be72a275032"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T208-scathe.md",
+      "chunks": 10,
+      "original_sha256": "6d505050310d9d12e12fcb2581a76799fc590ba554cabd3a45b2f6916df26514",
+      "formal_sha256": "6d505050310d9d12e12fcb2581a76799fc590ba554cabd3a45b2f6916df26514"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T209-smite.md",
+      "chunks": 9,
+      "original_sha256": "261ffb8c659d34af03489b42a5d6ba4cbd28a7008415714cc69d95389d62823f",
+      "formal_sha256": "261ffb8c659d34af03489b42a5d6ba4cbd28a7008415714cc69d95389d62823f"
+    },
+    {
+      "path": "knowledge/03-combat/turrets/T210-malign.md",
+      "chunks": 10,
+      "original_sha256": "97fd70ce33d8a8375712db16c371869e12a398c1a5c7622bc04b342c83305e27",
+      "formal_sha256": "97fd70ce33d8a8375712db16c371869e12a398c1a5c7622bc04b342c83305e27"
+    },
+    {
+      "path": "knowledge/04-units/U01-movement.md",
+      "chunks": 14,
+      "original_sha256": "4afdfb1d1995d39a7a521760108a9e2163049d440d80bf813109624813aaf440",
+      "formal_sha256": "4afdfb1d1995d39a7a521760108a9e2163049d440d80bf813109624813aaf440"
+    },
+    {
+      "path": "knowledge/04-units/U02-production.md",
+      "chunks": 18,
+      "original_sha256": "3c8f12c32a6cabbaf261f7340901d3c919413652fd0eb59346fd5859513718ae",
+      "formal_sha256": "3c8f12c32a6cabbaf261f7340901d3c919413652fd0eb59346fd5859513718ae"
+    },
+    {
+      "path": "knowledge/04-units/U03-ai.md",
+      "chunks": 15,
+      "original_sha256": "dc890ef392edfb25289bdccf91240d85dd42cc29cdfe2f975802b5904914bb05",
+      "formal_sha256": "dc890ef392edfb25289bdccf91240d85dd42cc29cdfe2f975802b5904914bb05"
+    },
+    {
+      "path": "knowledge/04-units/U04-abilities.md",
+      "chunks": 14,
+      "original_sha256": "bee3036c817f3529088d1813e04b45f3e641c25a0d5c53c846c94e770005bc54",
+      "formal_sha256": "bee3036c817f3529088d1813e04b45f3e641c25a0d5c53c846c94e770005bc54"
+    },
+    {
+      "path": "knowledge/04-units/U05-progression.md",
+      "chunks": 16,
+      "original_sha256": "5b8b0e62950edd8cc085dcd18c7ba70d7b6a08f3c9aaf4043c92d86e3188a11d",
+      "formal_sha256": "5b8b0e62950edd8cc085dcd18c7ba70d7b6a08f3c9aaf4043c92d86e3188a11d"
+    },
+    {
+      "path": "knowledge/04-units/U06-name-units.md",
+      "chunks": 10,
+      "original_sha256": "4357bcfbb32751d7e84385b5cd292b35bb25f4e03c0abeb5357f39a7c0d0d457",
+      "formal_sha256": "4357bcfbb32751d7e84385b5cd292b35bb25f4e03c0abeb5357f39a7c0d0d457"
+    },
+    {
+      "path": "knowledge/05-campaign/CAMP-RULES.md",
+      "chunks": 17,
+      "original_sha256": "e65d6ca0e2b07b93c8208422c231e8ad9495476afa4a720e732798d203021706",
+      "formal_sha256": "e65d6ca0e2b07b93c8208422c231e8ad9495476afa4a720e732798d203021706"
+    },
+    {
+      "path": "knowledge/05-campaign/CAMP-SECTOR.md",
+      "chunks": 20,
+      "original_sha256": "00e86c4a19b37219c6d8341ef1eca1bd359a8200b6fbb8787ccfd474a9832092",
+      "formal_sha256": "00e86c4a19b37219c6d8341ef1eca1bd359a8200b6fbb8787ccfd474a9832092"
+    },
+    {
+      "path": "knowledge/05-campaign/CAMP-WINLOSE.md",
+      "chunks": 13,
+      "original_sha256": "73a42c74414d53bdacf5dcb48fe22de1e43c2be09b592678ac28feb0595370d0",
+      "formal_sha256": "73a42c74414d53bdacf5dcb48fe22de1e43c2be09b592678ac28feb0595370d0"
+    },
+    {
+      "path": "knowledge/05-campaign/CAMP.DIFFICULTY.001.md",
+      "chunks": 9,
+      "original_sha256": "f020b502a94a126f30c0317ba5ec6cc06981bffee9578ed8ed974675b1b6b88d",
+      "formal_sha256": "f020b502a94a126f30c0317ba5ec6cc06981bffee9578ed8ed974675b1b6b88d"
+    },
+    {
+      "path": "knowledge/05-campaign/CAMP.SPAWN.001.md",
+      "chunks": 11,
+      "original_sha256": "d69e0a46c2389bd2dbeb76b14a4d0600753f9190d8fa6a09f786ffb0fef3ad53",
+      "formal_sha256": "d69e0a46c2389bd2dbeb76b14a4d0600753f9190d8fa6a09f786ffb0fef3ad53"
+    },
+    {
+      "path": "knowledge/05-campaign/CAMP.WAVES.001.md",
+      "chunks": 9,
+      "original_sha256": "6525399b65328b12d31cd47a5ce6242de3a33af97dd0469993ce9d0faf313003",
+      "formal_sha256": "6525399b65328b12d31cd47a5ce6242de3a33af97dd0469993ce9d0faf313003"
+    },
+    {
+      "path": "knowledge/06-mlog/M01-执行模型总览.md",
+      "chunks": 10,
+      "original_sha256": "2087cf47913763a576ca1bf0afc93909737294c643f07006abc1c7da043ccb1a",
+      "formal_sha256": "2087cf47913763a576ca1bf0afc93909737294c643f07006abc1c7da043ccb1a"
+    },
+    {
+      "path": "knowledge/06-mlog/M02-变量与作用域.md",
+      "chunks": 13,
+      "original_sha256": "506d0459b1a1cc336c2ad9b356e093595362f73ad3780e9c30eab65c88601007",
+      "formal_sha256": "506d0459b1a1cc336c2ad9b356e093595362f73ad3780e9c30eab65c88601007"
+    },
+    {
+      "path": "knowledge/06-mlog/M03-控制流.md",
+      "chunks": 17,
+      "original_sha256": "9495ba2e119b72edb514e71abe676fd8d02ef948ce801ddab491e6f56529d529",
+      "formal_sha256": "9495ba2e119b72edb514e71abe676fd8d02ef948ce801ddab491e6f56529d529"
+    },
+    {
+      "path": "knowledge/06-mlog/M04-读写与感知.md",
+      "chunks": 12,
+      "original_sha256": "df07a2262a7c16cbd29ee089a0b2851a78a30b2c849dcec1709bbcd7ffdaf13c",
+      "formal_sha256": "df07a2262a7c16cbd29ee089a0b2851a78a30b2c849dcec1709bbcd7ffdaf13c"
+    },
+    {
+      "path": "knowledge/06-mlog/M05-绘制与文本.md",
+      "chunks": 14,
+      "original_sha256": "eeda887b64195635bf62c430098109ecef477fefe14feef038bc06c09c427edd",
+      "formal_sha256": "eeda887b64195635bf62c430098109ecef477fefe14feef038bc06c09c427edd"
+    },
+    {
+      "path": "knowledge/06-mlog/M06-世界交互.md",
+      "chunks": 16,
+      "original_sha256": "96d5b9b528b4cbc86b9d4b16defcfed572fd3129605ac7d623711f3d3acb6c5a",
+      "formal_sha256": "96d5b9b528b4cbc86b9d4b16defcfed572fd3129605ac7d623711f3d3acb6c5a"
+    },
+    {
+      "path": "knowledge/06-mlog/M07-单位与逻辑控制.md",
+      "chunks": 16,
+      "original_sha256": "dc12a20b1b7826f72994854a16e8a8635ce5ef80fd8b07d70bcf29e5265d66aa",
+      "formal_sha256": "dc12a20b1b7826f72994854a16e8a8635ce5ef80fd8b07d70bcf29e5265d66aa"
+    },
+    {
+      "path": "knowledge/06-mlog/M08-性能与限制.md",
+      "chunks": 12,
+      "original_sha256": "9e863f03c96255f104d89da4776d86595a3546f2d9ec694fb0d905ffa45fec4b",
+      "formal_sha256": "9e863f03c96255f104d89da4776d86595a3546f2d9ec694fb0d905ffa45fec4b"
+    },
+    {
+      "path": "knowledge/06-mlog/M09-Mindcode.md",
+      "chunks": 21,
+      "original_sha256": "ad279b5f2ef92c4cb666e533b4f49936596db4f9fc6d5c9250808a0346f52463",
+      "formal_sha256": "ad279b5f2ef92c4cb666e533b4f49936596db4f9fc6d5c9250808a0346f52463"
+    },
+    {
+      "path": "knowledge/06-mlog/M10-Mindcode-Syntax.md",
+      "chunks": 9,
+      "original_sha256": "7baf0f144c113acf4358aeb1855258720520518e10b3a032e8b6c241e6d88c3e",
+      "formal_sha256": "7baf0f144c113acf4358aeb1855258720520518e10b3a032e8b6c241e6d88c3e"
+    },
+    {
+      "path": "knowledge/06-mlog/M11-世界指令实战样例.md",
+      "chunks": 17,
+      "original_sha256": "0e1d707bc78988eef63a7545fe42a384aa0e52187d6baa614ba77fed0dd71e27",
+      "formal_sha256": "0e1d707bc78988eef63a7545fe42a384aa0e52187d6baa614ba77fed0dd71e27"
+    },
+    {
+      "path": "knowledge/07-patterns/P01-architecture.md",
+      "chunks": 9,
+      "original_sha256": "ae484b19bc2128d8e87eb9bd033f6e86f88fa24244ec4c29c1fc99f7e3cb551d",
+      "formal_sha256": "ae484b19bc2128d8e87eb9bd033f6e86f88fa24244ec4c29c1fc99f7e3cb551d"
+    },
+    {
+      "path": "knowledge/07-patterns/P02-state-machine.md",
+      "chunks": 12,
+      "original_sha256": "bcb6a81ed0dad6b53842b0d729b649f633fc2847ef46a32c908c84e44e2875c2",
+      "formal_sha256": "bcb6a81ed0dad6b53842b0d729b649f633fc2847ef46a32c908c84e44e2875c2"
+    },
+    {
+      "path": "knowledge/07-patterns/P03-comm-bus.md",
+      "chunks": 9,
+      "original_sha256": "cf329a2b1ec36fddcaf41732947f56435d4d55170116121be4ab59e46540d2dd",
+      "formal_sha256": "cf329a2b1ec36fddcaf41732947f56435d4d55170116121be4ab59e46540d2dd"
+    },
+    {
+      "path": "knowledge/07-patterns/P04-data-structures.md",
+      "chunks": 8,
+      "original_sha256": "f1cc877ab6c381f761bcf72c5eb86b48dca7b7f1f01a6a6f8ebadac1491ac18a",
+      "formal_sha256": "f1cc877ab6c381f761bcf72c5eb86b48dca7b7f1f01a6a6f8ebadac1491ac18a"
+    },
+    {
+      "path": "knowledge/07-patterns/P05-radar-targeting.md",
+      "chunks": 9,
+      "original_sha256": "df6175a6b70f657262927edd1acf2395378dfa5fda171f00a4d1a180925d0208",
+      "formal_sha256": "df6175a6b70f657262927edd1acf2395378dfa5fda171f00a4d1a180925d0208"
+    },
+    {
+      "path": "knowledge/07-patterns/P06-performance.md",
+      "chunks": 10,
+      "original_sha256": "41b16de737cc10a2620b3708e734057ef89f09164e4dc84d2ff852cb3ac295d9",
+      "formal_sha256": "41b16de737cc10a2620b3708e734057ef89f09164e4dc84d2ff852cb3ac295d9"
+    },
+    {
+      "path": "knowledge/07-patterns/P07-unit-multicontrol.md",
+      "chunks": 16,
+      "original_sha256": "f2710704d80447dac2ebe653f0ab0501e6eb4f84613fef3d44b93a4315914a0e",
+      "formal_sha256": "f2710704d80447dac2ebe653f0ab0501e6eb4f84613fef3d44b93a4315914a0e"
+    },
+    {
+      "path": "knowledge/07-patterns/P08-counter-architectures.md",
+      "chunks": 17,
+      "original_sha256": "d851f372b08d207d8f5b14e9e685f20abe934730da95d4b7ff1019c390f335d7",
+      "formal_sha256": "d851f372b08d207d8f5b14e9e685f20abe934730da95d4b7ff1019c390f335d7"
+    },
+    {
+      "path": "knowledge/07-patterns/P09-code-examples.md",
+      "chunks": 10,
+      "original_sha256": "d0c56b7b24d696f902ca5384334f0c2ed3dbfab8520f2bd3af046a6c1195e770",
+      "formal_sha256": "d0c56b7b24d696f902ca5384334f0c2ed3dbfab8520f2bd3af046a6c1195e770"
+    },
+    {
+      "path": "knowledge/08-evidence/CHEAT.md",
+      "chunks": 17,
+      "original_sha256": "b5d6ff608e6048f0e54bb58d5a94d4bf390038a03072920eb6cf61974e5c4416",
+      "formal_sha256": "b5d6ff608e6048f0e54bb58d5a94d4bf390038a03072920eb6cf61974e5c4416"
+    },
+    {
+      "path": "knowledge/08-evidence/anti-patterns.md",
+      "chunks": 27,
+      "original_sha256": "79b30a0af5cf84a333387fa95e12b74b8b1db21d3b434070384b2bc604586471",
+      "formal_sha256": "79b30a0af5cf84a333387fa95e12b74b8b1db21d3b434070384b2bc604586471"
+    },
+    {
+      "path": "knowledge/08-evidence/claims.jsonl",
+      "chunks": 82,
+      "original_sha256": "772c8bde2f8a062d093c044b82dea05d710c8b410f0e684b2eed7a1382134ab7",
+      "formal_sha256": "772c8bde2f8a062d093c044b82dea05d710c8b410f0e684b2eed7a1382134ab7"
+    },
+    {
+      "path": "knowledge/CONVENTIONS.md",
+      "chunks": 11,
+      "original_sha256": "8d05d6fb35f5f71f61c24184e1765b6947549e00446500f59bcdb26f6aa41967",
+      "formal_sha256": "8d05d6fb35f5f71f61c24184e1765b6947549e00446500f59bcdb26f6aa41967"
+    },
+    {
+      "path": "knowledge/GLOSSARY.md",
+      "chunks": 27,
+      "original_sha256": "e10b37990f0ad7283531b188e2ba10c0d345fe67b201dfd07675be32a63ceeb5",
+      "formal_sha256": "e10b37990f0ad7283531b188e2ba10c0d345fe67b201dfd07675be32a63ceeb5"
+    },
+    {
+      "path": "knowledge/KB.md",
+      "chunks": 25,
+      "original_sha256": "d0f19d97add11023c5e0f5d5a8c5181f12421accb23ce36e16f429ecac44cce8",
+      "formal_sha256": "d0f19d97add11023c5e0f5d5a8c5181f12421accb23ce36e16f429ecac44cce8"
+    },
+    {
+      "path": "knowledge/VERSION.md",
+      "chunks": 18,
+      "original_sha256": "460c7b75c794558f41f4aefee48dc933505378d29b240b259fb39d50c2337148",
+      "formal_sha256": "460c7b75c794558f41f4aefee48dc933505378d29b240b259fb39d50c2337148"
+    },
+    {
+      "path": "mindustry-blueprint/EMULATOR-CROSSCHECK.md",
+      "chunks": 5,
+      "original_sha256": "682b43497502de4713eaebd8e713e643fa07c792ad4f85ef8d260d2a22eb56a6",
+      "formal_sha256": "682b43497502de4713eaebd8e713e643fa07c792ad4f85ef8d260d2a22eb56a6"
+    },
+    {
+      "path": "mindustry-blueprint/REFERENCE.md",
+      "chunks": 118,
+      "original_sha256": "a1001877ba24d0f0a07cb783cd17b338f2aa37beac8047872179ed520076c286",
+      "formal_sha256": "a1001877ba24d0f0a07cb783cd17b338f2aa37beac8047872179ed520076c286"
+    },
+    {
+      "path": "mindustry-blueprint/SKILL.md",
+      "chunks": 99,
+      "original_sha256": "74222b44107648df52ef2af1c663d3bd300c4542749b4ae0d94bc6d3e820ac82",
+      "formal_sha256": "74222b44107648df52ef2af1c663d3bd300c4542749b4ae0d94bc6d3e820ac82"
+    },
+    {
+      "path": "rules/README.md",
+      "chunks": 9,
+      "original_sha256": "4bc7998a49eeae87dba36e40b4597392424507425312e15e4a84601c681b5648",
+      "formal_sha256": "4bc7998a49eeae87dba36e40b4597392424507425312e15e4a84601c681b5648"
+    },
+    {
+      "path": "tools/README.md",
+      "chunks": 69,
+      "original_sha256": "518393cbd5df95c7719c90b9075dacd80e1375d6a7a960c70ec61c48e003bdf9",
+      "formal_sha256": "518393cbd5df95c7719c90b9075dacd80e1375d6a7a960c70ec61c48e003bdf9"
+    }
+  ]
+}

@@ -15,15 +15,30 @@ LABELS = ROOT / "tests/kbruntime/knowledge_quality_pilot.jsonl"
 SOURCE = ROOT / "tests/kbruntime/golden_knowledge.jsonl"
 CANDIDATES = ROOT / "tests/kbruntime/knowledge_quality_candidate_pool.jsonl"
 REVIEW_LEDGER = ROOT / "tests/kbruntime/knowledge_quality_review_ledger.jsonl"
+CHALLENGE_LEDGER = ROOT / "tests/kbruntime/knowledge_quality_ambiguity_challenge_v1.jsonl"
+SNAPSHOT_MIGRATION = ROOT / "tests/kbruntime/knowledge_quality_snapshot_migration.json"
 ALLOWED = {"answerable", "unsupported", "out_of_scope", "ambiguous"}
+SCORED = ALLOWED - {"out_of_scope"}
+CHALLENGE_VERSION = "ambiguity-challenge-v1.0.0"
 
 
-def knowledge_snapshot_blockers(ledger: list[dict]) -> list[str]:
+def snapshot_identity(snapshot: dict) -> tuple[str, str] | None:
+    revision = snapshot.get("source_revision")
+    checksum = snapshot.get("corpus_sha256")
+    if (snapshot.get("scope") == "knowledge"
+            and snapshot.get("source_worktree_dirty") is False
+            and re.fullmatch(r"[0-9a-f]{40}", str(revision))
+            and re.fullmatch(r"[0-9a-f]{64}", str(checksum))):
+        return revision, checksum
+    return None
+
+
+def knowledge_snapshot_blockers(ledger: list[dict], migration: dict | None = None) -> list[str]:
     """Require a single complete, clean provenance for scored adjudications."""
     identities = set()
     incomplete = 0
     for row in ledger:
-        if row.get("knowledge_answerability") not in ALLOWED - {"out_of_scope"}:
+        if row.get("knowledge_answerability") not in SCORED:
             continue
         snapshot = row.get("knowledge_corpus_snapshot") or {}
         # The original snapshot remains in the ledger when a later evidence
@@ -34,20 +49,21 @@ def knowledge_snapshot_blockers(ledger: list[dict]) -> list[str]:
                 if "readjudication_corpus" in entry:
                     snapshot = entry["readjudication_corpus"] or {}
                 break
-        revision = snapshot.get("source_revision")
-        checksum = snapshot.get("corpus_sha256")
-        if (snapshot.get("scope") != "knowledge"
-                or snapshot.get("source_worktree_dirty") is not False
-                or not re.fullmatch(r"[0-9a-f]{40}", str(revision))
-                or not re.fullmatch(r"[0-9a-f]{64}", str(checksum))):
+        identity = snapshot_identity(snapshot)
+        if migration and row["id"] in migration["covered_benchmark_ids"]:
+            if identity == snapshot_identity(migration["original_snapshot"]):
+                identity = snapshot_identity(migration["formal_snapshot"])
+        if identity is None:
             incomplete += 1
         else:
-            identities.add((revision, checksum))
+            identities.add(identity)
     blockers = []
     if incomplete:
         blockers.append(f"{incomplete} scored records lack complete clean Knowledge snapshot provenance.")
     if len(identities) > 1:
         blockers.append("Scored records use mixed Knowledge snapshots (revision and corpus SHA-256).")
+    if migration and identities != {snapshot_identity(migration["formal_snapshot"])}:
+        blockers.append("Scored records do not all use the verified formal snapshot.")
     return blockers
 
 
@@ -78,10 +94,78 @@ def validate_line_anchor(path: Path, anchor: dict, ident: str) -> None:
         raise ValueError("invalid/out-of-file line anchor: " + ident + " -> " + str(span["value"])) from exc
 
 
+def load_snapshot_migration(ledger: list[dict]) -> dict | None:
+    if not SNAPSHOT_MIGRATION.is_file():
+        return None
+    migration = json.loads(SNAPSHOT_MIGRATION.read_text(encoding="utf-8"))
+    original = snapshot_identity(migration["original_snapshot"])
+    formal = snapshot_identity(migration["formal_snapshot"])
+    covered = migration["covered_benchmark_ids"]
+    expected = {row["id"] for row in ledger
+                if row.get("knowledge_answerability") in SCORED
+                and snapshot_identity(row.get("knowledge_corpus_snapshot") or {}) == original}
+    if (not original or not formal or original[0] != formal[0] or original == formal
+            or migration["benchmark_ledger_sha256"] != digest(REVIEW_LEDGER)
+            or len(covered) != len(expected) or set(covered) != expected
+            or not migration["verified_at"] or not migration["evidence_url"]
+            or not re.fullmatch(r"[0-9a-f]{64}", migration["logical_chunks_sha256"])):
+        raise ValueError("invalid Knowledge snapshot migration provenance")
+    sources = migration["sources"]
+    paths = [item["path"] for item in sources]
+    if paths != sorted(set(paths)):
+        raise ValueError("invalid Knowledge snapshot migration source paths")
+    for key, identity in (("original_sha256", original), ("formal_sha256", formal)):
+        manifest = "\n".join(f"{item['path']} {item[key]}" for item in sources)
+        if hashlib.sha256(manifest.encode("utf-8")).hexdigest() != identity[1]:
+            raise ValueError("Knowledge snapshot migration source digest mismatch")
+    return migration
+
+
+def challenge_counts(challenge: list[dict], candidates: list[dict],
+                     migration: dict | None) -> Counter:
+    counts = Counter()
+    ids = {row["id"] for row in candidates}
+    groups = {row["fact_group_id"] for row in candidates}
+    queries = {" ".join(row["query"].casefold().split()) for row in candidates}
+    indexed_paths = {row["path"] for row in migration["sources"]} if migration else set()
+    for row in challenge:
+        ident = row["id"]
+        group = row["fact_group_id"]
+        split = row["split_candidate"]
+        query = " ".join(row["query"].casefold().split())
+        gov = row["review_governance"]
+        interpretations = row["interpretations"]
+        if (row["dataset_version"] != CHALLENGE_VERSION or not re.fullmatch(r"AMB-V1-[0-9]{3}", ident)
+                or ident in ids or not group or group in groups or not query or query in queries
+                or split not in {"calibration", "validation"}
+                or row["knowledge_answerability"] != "ambiguous" or row["system_answerability"] is not None
+                or row["environment"] != "vanilla" or not row["clarification_question"].strip()
+                or gov["method"] != "single_reviewer_evidence_adjudication"
+                or gov["reviewer_id"] != "reviewer-01" or gov["reviewer_count"] != 1
+                or datetime.fromisoformat(gov["reviewed_at"]).utcoffset() is None
+                or len({item["condition"].strip() for item in interpretations} - {""}) < 2
+                or len({item["answer"].strip() for item in interpretations} - {""}) < 2):
+            raise ValueError("invalid or overlapping ambiguity challenge record: " + ident)
+        for item in interpretations:
+            anchor = item["evidence"]
+            if (not item["condition"].strip() or not item["answer"].strip()
+                    or anchor["path"] not in indexed_paths or not anchor["game_version"]
+                    or anchor["range"]["type"] not in {"line", "line_range"}):
+                raise ValueError("missing challenge interpretation evidence: " + ident)
+            validate_line_anchor(ROOT / anchor["path"], anchor, ident)
+        ids.add(ident)
+        groups.add(group)
+        queries.add(query)
+        counts[(split, "ambiguous")] += 1
+    return counts
+
+
 def build(*, freeze: bool = False) -> dict:
     labels, source = rows(LABELS), rows(SOURCE)
     candidates = rows(CANDIDATES) if CANDIDATES.is_file() else []
     review_ledger = rows(REVIEW_LEDGER) if REVIEW_LEDGER.is_file() else []
+    challenge = rows(CHALLENGE_LEDGER) if CHALLENGE_LEDGER.is_file() else []
+    migration = load_snapshot_migration(review_ledger)
     source_by_id = {row["id"]: row for row in source}
     if len(source_by_id) != len(source):
         raise ValueError("duplicate id in source retrieval gold")
@@ -384,21 +468,24 @@ def build(*, freeze: bool = False) -> dict:
             raise ValueError("conflicting evidence requires an explicit conflict record: " + str(ident))
     if any(len(splits) > 1 for splits in ledger_group_splits.values()):
         raise ValueError("curator fact group crosses candidate splits")
+    challenge_label_counts = challenge_counts(challenge, candidates, migration)
+    combined_counts = ledger_split_label_counts + challenge_label_counts
     ledger_split_counts = Counter()
-    for (split_name, _label), count in ledger_split_label_counts.items():
-        ledger_split_counts[split_name] += count
+    for (split_name, label), count in combined_counts.items():
+        if label in SCORED:
+            ledger_split_counts[split_name] += count
     distribution_missing = []
     maximum_label_shares = {}
     for split_name in ("calibration", "validation"):
         if ledger_split_counts[split_name] < minimum_split_size:
             distribution_missing.append(f"{split_name}: total {ledger_split_counts[split_name]}/{minimum_split_size}")
         for label in ("answerable", "unsupported", "ambiguous"):
-            count = ledger_split_label_counts[(split_name, label)]
+            count = combined_counts[(split_name, label)]
             if count < minimum_per_answerability_label:
                 distribution_missing.append(f"{split_name}/{label}: {count}/{minimum_per_answerability_label}")
         total = ledger_split_counts[split_name]
-        maximum_share = (max((count for (split, _label), count in ledger_split_label_counts.items()
-                              if split == split_name), default=0) / total) if total else 0.0
+        maximum_share = (max((combined_counts[(split_name, label)] for label in SCORED))
+                         / total) if total else 0.0
         maximum_label_shares[split_name] = round(maximum_share, 6)
         if maximum_share > 0.80:
             distribution_missing.append(f"{split_name}: largest label share {maximum_share:.1%} exceeds 80%")
@@ -408,7 +495,9 @@ def build(*, freeze: bool = False) -> dict:
                             candidate_split_counts.get("validation", 0) >= 100 and
                             all(row.get("review_status") == "pending_evidence_review"
                                 for row in candidates))
-    freeze_blockers = knowledge_snapshot_blockers(review_ledger)
+    freeze_blockers = knowledge_snapshot_blockers(review_ledger + challenge, migration)
+    if not migration:
+        freeze_blockers.append("The formal Git-blob Knowledge snapshot has not been verified.")
     if distribution_missing:
         freeze_blockers.append("Calibration/Validation sample or class minimums not met: " + "; ".join(distribution_missing) + ".")
     # Candidate pool remains an unlabeled work queue; final dispositions live in the ledger.
@@ -485,6 +574,20 @@ def build(*, freeze: bool = False) -> dict:
             split_name: dict(sorted((label, count) for (split, label), count in ledger_split_label_counts.items()
                                     if split == split_name))
             for split_name in ("calibration", "validation")
+        },
+        "formal_knowledge_snapshot": migration["formal_snapshot"] if migration else None,
+        "snapshot_migration_sha256": digest(SNAPSHOT_MIGRATION) if migration else None,
+        "ambiguity_challenge": {
+            "dataset_version": CHALLENGE_VERSION,
+            "ledger_sha256": digest(CHALLENGE_LEDGER) if CHALLENGE_LEDGER.is_file() else None,
+            "split_label_counts": {
+                split: {"ambiguous": challenge_label_counts[(split, "ambiguous")]}
+                for split in ("calibration", "validation")
+            },
+        },
+        "combined_split_label_counts": {
+            split: {label: combined_counts[(split, label)] for label in sorted(ALLOWED)}
+            for split in ("calibration", "validation")
         },
         "split_quality_requirements": {
             "minimum_split_size": minimum_split_size,

@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import json
+import hashlib
+import io
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -79,6 +83,25 @@ class FtsScope(unittest.TestCase):
 
 
 class IndexBuildTests(unittest.TestCase):
+    def test_git_archive_preserves_formal_bytes_across_checkout_line_endings(self):
+        revision = "47969b3b71f84edbf1a882ce886f68e88536c19a"
+        relative = "dsh-preset-mlog/README.md"
+        for setting in ("true", "false"):
+            with self.subTest(core_autocrlf=setting):
+                archive = subprocess.check_output([
+                    "git", "-C", str(ROOT), "-c", f"core.autocrlf={setting}",
+                    "archive", revision, relative,
+                ])
+                with tarfile.open(fileobj=io.BytesIO(archive)) as stream:
+                    formal = stream.extractfile(relative).read()
+                original = formal[:-1] + b"\r\n"
+                self.assertEqual(hashlib.sha256(formal).hexdigest(),
+                                 "7a38906246188bf1aa8a0ca8db6118388e5349a207865a88f6d1fa706806ab7d")
+                self.assertEqual(hashlib.sha256(original).hexdigest(),
+                                 "ba2680431f5edffe6298571a9222a43a5450c389867861cb85623b45e6d83db5")
+                self.assertEqual(kb._section_chunks(formal.decode("utf-8-sig"), relative, "doc"),
+                                 kb._section_chunks(original.decode("utf-8-sig"), relative, "doc"))
+
     def test_staging_build_records_provenance_without_touching_active_index(self):
         class FakeEmbedder:
             def embed(self, texts):

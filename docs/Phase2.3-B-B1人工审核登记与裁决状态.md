@@ -760,3 +760,60 @@ Validation 当前共有 answerable 76、unsupported 20、ambiguous 11，共 107 
 #### 核验结果
 
 Knowledge Quality 6/6 PASS，KB Runtime 18/18 PASS，Repo Manifest PASS，`git diff --check` PASS。冻结被混合快照门禁和歧义配额拒绝。原活动索引比对和检索为 SKIP，等待原环境材料。B2 未启动。
+
+### 2026-12-03 B1 冻结验收
+
+#### 正式快照与迁移
+
+[原活动索引取证](https://github.com/EnernalIliary/Mlogent/issues/2#issuecomment-7366211274) 的 130 条路径、原始文件摘要及每路径 Chunk 数均在云端复现。固定版本为 `47969b3b71f84edbf1a882ce886f68e88536c19a`，构建器为该提交的 `tools/kb.py`（`kb-chunker-v2`）。通过 `git archive` 取原始 Git 文件。在第二份隔离输入中只将 `dsh-preset-mlog/README.md` 的最后一个 LF 改成 CRLF，即重现原文件 SHA-256 `ba268043…` 和原语料摘要 `ba04fdff…`；Git 文件 SHA-256 为 `7a389062…`，正式语料摘要为 `eb6a94e90ae444d2918fc672fb2be48b469b55618ff20abac02791c822c3cc25`。两套原始字节清单、完整摘要、取证引用和实际验证时间保存在 `knowledge_quality_snapshot_migration.json`。原索引、备份和回滚路径保留。
+
+两套验证库均走实际构建器、Chunker 和结构化 JSON 摘要，使用隔离目录中的单维占位向量来验证正文、元数据和 FTS。两库均含 2,159 条 Chunk（1,857 文档、82 证据、220 结构化数据）。逐条比较 ID、路径、起止行、标题、正文和逻辑元数据，全部相等；逻辑 Chunk 指纹为 `b1c1f6447a2dcef2ea0fe1dbbbb73cd658de5854239dfd3b4a19d3e032c42cd0`。排除的是预期不同的来源原始字节哈希和向量。318 个 Sparse 查询（300 原题、15 挑战题和 3 个 DSH 控制查询）返回的逻辑结果没有差异，其中 307 个至少有一条命中。复核后当前账本的 364 个证据锚点均来自已索引路径，其所在文件在两份来源中的逻辑行一致。
+
+迁移清单绑定 197 个原快照标签 ID 和审核账本摘要，保留全部历史摘要。其中 179 条通过迁移映射绑定正式快照，18 条已经有目标快照重审记录（含本轮发现的 8 条未入索引的引用，已逐条重审）。其余 62 条原已直接绑定正式快照。迁移只接受清单覆盖的记录和被验证的一对摘要，任何其他来源仍受混合快照门禁约束。
+
+原活动 SQLite 未拷入云端，无法直接比较它的 Chunk 正文或 Dense/Hybrid。真实模型的云端 staging 尝试使用 Python 3.12.14、SQLite 3.53.1、FastEmbed 0.9.1、NumPy 2.3.5、ONNX Runtime 1.32.0 和配置模型 `BAAI/bge-small-zh-v1.5`，模型下载返回 HTTP 403，未生成可发布索引。等价性结论覆盖可验证的构建输入、证据、Chunk 和 Sparse 重放。
+
+#### 本地只读原索引对照
+
+在具备可用模型缓存的原环境中，从仓库目录运行。临时 staging 读固定 Git 文件，取证脚本以 SQLite 只读模式打开两份库。
+
+```bash
+revision=47969b3b71f84edbf1a882ce886f68e88536c19a
+audit_dir=$(mktemp -d)
+git clone --shared --no-checkout . "$audit_dir/input"
+git -C "$audit_dir/input" -c core.autocrlf=false checkout --detach "$revision"
+git archive "$revision" | tar -x -C "$audit_dir/input"
+KB_DIR="$audit_dir/output" KB_MODELS="$PWD/out/_kbmodels" \
+  python "$audit_dir/input/tools/kb.py" build
+python tests/kbruntime/compare_quality_chunks.py \
+  out/_kb/kb.sqlite3 "$audit_dir/output/staging/kb.sqlite3"
+```
+
+再用同一检索版本、模型和固定 query 分别查询两个目录。例如对下列命令中的 `KB_DIR` 分别使用 `$PWD/out/_kb` 和 `$audit_dir/output/staging`，并分别选择 `sparse`、`dense`、`hybrid`，比较 Top-5 的路径、行号、排名及得分。原始文件哈希变化属预期。建议同时比对 `初始化 DSH`、`处理器执行模型 accumulator` 和 `机械钻的耗水增益倍率是多少？`。
+
+```bash
+KB_DIR="$audit_dir/output/staging" KB_MODELS="$PWD/out/_kbmodels" KB_MODE=hybrid \
+  python tools/kb.py search '处理器执行模型 accumulator' -k 5
+```
+
+#### 挑战集与计分
+
+`ambiguity-challenge-v1.0.0` 独立保存审核记录。按机制族先固定 split，Calibration 使用地形、载荷、热量，Validation 使用战役、采矿、修理与力场。每题记录两种可落到不同答案的解读、精确行范围、适用版本和一个澄清问题。按原子事实核对与原 300 题及挑战集间的重叠，并对 4,605 个相关题面对作规范化筛查，人工复核相似题面及共享机制。未发现计分重叠。挑战集为定向覆盖，用于补足质量门禁的类别覆盖。
+
+| Split | 原 Benchmark 可回答 / 证据不足 / 歧义 | 新增歧义 | 合计可回答 / 证据不足 / 歧义 | 有效总数 |
+| --- | --- | ---: | --- | ---: |
+| Calibration | 81 / 31 / 14 | 6 | 81 / 31 / 20 | 132 |
+| Validation | 100 / 22 / 11 | 9 | 100 / 22 / 20 | 142 |
+
+域外均为 0，最大单类分别约 61.4% 和 70.4%。两侧各达到有效样本和类别最低数量。保留自然 Benchmark 分布与挑战集分布。Validation 不用于调参或定向知识修补后的独立验收。
+
+| 验证 | 实际结果 |
+| --- | --- |
+| Knowledge Quality | PASS，6/6 |
+| KB Runtime | PASS，19/19，含新增换行回归 |
+| 隔离 staging，实际 Chunker/结构化摘要/FTS | PASS，两个可核验的语料快照 |
+| 隔离 staging，配置的真实模型 | FAIL，模型下载 HTTP 403 |
+| 云端直接对照原活动 SQLite，Dense/Hybrid 重放 | SKIP，原库和模型不可用 |
+| Repo Manifest、git diff --check、数据集实际冻结 | PASS |
+
+本次冻结的是 B1 标签、挑战样本、迁移和证据清单。旧索引保持可回滚，实际向量索引的运行差异需在原环境按上述命令核验。B2 未启动。
