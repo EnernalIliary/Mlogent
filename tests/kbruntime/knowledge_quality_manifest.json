@@ -1,8 +1,8 @@
 {
   "schema": "knowledge-quality-dataset-manifest/v1",
   "dataset_version": "pilot-0.5.0",
-  "status": "pilot_incomplete",
-  "source_revision": "83ccf33b72a6e6adabb22c4fd03f1309cb693f52",
+  "status": "frozen",
+  "source_revision": "580c71a61b7d6a5f95f4fe8ee48a8beb031e4aec",
   "source_worktree_dirty": false,
   "source_gold_sha256": "56a5df33e66262a2a67d443d02e01c68e54f544aec7f4c4454caba38d9e8352b",
   "labels_sha256": "e2ab436ae5e42d96dd70da9406221c973c6a50f1fd9bf3bf3579c69f022a91fb",
@@ -30,7 +30,7 @@
   "review_candidate_with_knowledge_source_citation": 300,
   "review_candidate_with_exact_answer_text_in_citing_doc": 59,
   "curator_review_ledger_count": 300,
-  "curator_review_ledger_sha256": "0e7a43e8ae0342e1164b4a51a4dd5b24560d245f979aa9344168ae028bf40599",
+  "curator_review_ledger_sha256": "2cf947a8b2a15dcbb39faaf3969a2ec33004e49faad8fe38ce9569cec304bdf5",
   "curator_review_disposition_counts": {
     "cross_split_overlap_excluded": 4,
     "duplicate_or_topic_overlap": 28,
@@ -142,6 +142,39 @@
       "unsupported": 22
     }
   },
+  "formal_knowledge_snapshot": {
+    "scope": "knowledge",
+    "source_revision": "47969b3b71f84edbf1a882ce886f68e88536c19a",
+    "corpus_sha256": "eb6a94e90ae444d2918fc672fb2be48b469b55618ff20abac02791c822c3cc25",
+    "source_worktree_dirty": false
+  },
+  "snapshot_migration_sha256": "1951250d795f65a98c3c0977bbe36f0a23bd1bc54421508ac22c3ab9b1ee32db",
+  "ambiguity_challenge": {
+    "dataset_version": "ambiguity-challenge-v1.0.0",
+    "ledger_sha256": "c3633838ea0e2f8f0c406ee08ecce07dcb6d2d3f081809c6d2e8982e35fa391e",
+    "split_label_counts": {
+      "calibration": {
+        "ambiguous": 6
+      },
+      "validation": {
+        "ambiguous": 9
+      }
+    }
+  },
+  "combined_split_label_counts": {
+    "calibration": {
+      "ambiguous": 20,
+      "answerable": 81,
+      "out_of_scope": 0,
+      "unsupported": 31
+    },
+    "validation": {
+      "ambiguous": 20,
+      "answerable": 100,
+      "out_of_scope": 0,
+      "unsupported": 22
+    }
+  },
   "split_quality_requirements": {
     "minimum_split_size": 100,
     "minimum_per_label": {
@@ -154,18 +187,15 @@
     "maximum_single_label_share": 0.8
   },
   "curator_review_maximum_single_label_share": {
-    "calibration": 0.642857,
-    "validation": 0.75188
+    "calibration": 0.613636,
+    "validation": 0.704225
   },
   "minimum_split_size": 100,
-  "target_split_sizes_met": false,
-  "manifest_frozen": false,
-  "manifest_freeze_status": "not_frozen",
-  "manifest_frozen_at": null,
+  "target_split_sizes_met": true,
+  "manifest_frozen": true,
+  "manifest_freeze_status": "frozen",
+  "manifest_frozen_at": "2026-12-03T03:24:15+00:00",
   "unreviewed_candidate_count": 0,
-  "manifest_freeze_blockers": [
-    "Scored records use mixed Knowledge snapshots (revision and corpus SHA-256).",
-    "Calibration/Validation sample or class minimums not met: calibration/ambiguous: 14/20; validation/ambiguous: 11/20."
-  ],
-  "threshold_calibration_permitted": false
+  "manifest_freeze_blockers": [],
+  "threshold_calibration_permitted": true
 }
