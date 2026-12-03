@@ -60,7 +60,7 @@ Calibration 仅用于离线阈值扫描，选中信号为 `candidate_term_covera
 ## 测试
 
 - B2 结构回归：原 PR #4 验收为 7/7；Issue #5 修复后为 10/10 PASS。
-- 最终答案质量 slice/harness：5/5 PASS；真实生成答案评测 NOT RUN。
+- 最终答案质量 slice/harness：Issue #6 integrity hardening 后 14/14 PASS；真实生成答案评测 NOT RUN。
 - Knowledge Quality：6/6 PASS。
 - KB Runtime：23/23 PASS。
 - Resource Scheduler：14/14 PASS；Workflow DB：13/13 PASS。

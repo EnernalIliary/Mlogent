@@ -1,8 +1,32 @@
 {
   "schema": "final-answer-quality-evaluation/v1",
   "status": "NOT_RUN",
+  "slice_integrity": {
+    "status": "PASS",
+    "algorithm": "SHA-256",
+    "expected_sha256": "4c3557cef88d1c97999fa4f3a77db674d019e4827bf682a0786ad4ecb90e3d1e",
+    "actual_sha256": "4c3557cef88d1c97999fa4f3a77db674d019e4827bf682a0786ad4ecb90e3d1e",
+    "hash_and_parse_same_byte_snapshot": true
+  },
+  "slice_identity": {
+    "slice_schema": "final-answer-quality-slice/v1",
+    "slice_version": "final-answer-quality-slice-v1.0.0",
+    "dataset_version": "knowledge-quality-b2-v1.0.0",
+    "parent_b2_corpus_sha256": "6319a0a6bb8a73068c811074a972de7d37cb3182b7b4fa70a1b715b5aeb41e99",
+    "sample_count": 15,
+    "sample_ids_sha256": "ffeac694fae1a89b2499e9aa31e86dda53d3d249018d4b0d4c68c1439fa07c72",
+    "class_counts": {
+      "answerable": 5,
+      "unsupported": 5,
+      "ambiguous": 5
+    },
+    "fact_group_count": 15,
+    "fact_group_ids_sha256": "74b8cf775c57259fed22cd98b400167037132347ffe96be12b70792837a7d53c",
+    "validation_rows_used": 0
+  },
+  "evaluator_version": "final-answer-quality-eval-v1.1.0",
   "slice_version": "final-answer-quality-slice-v1.0.0",
-  "slice_sha256": "e4e7accb197552d45970bb8ba86b1162d0e173681d3454e258319601454deeb4",
+  "slice_sha256": "4c3557cef88d1c97999fa4f3a77db674d019e4827bf682a0786ad4ecb90e3d1e",
   "parent_b2_corpus_sha256": "6319a0a6bb8a73068c811074a972de7d37cb3182b7b4fa70a1b715b5aeb41e99",
   "sample_count": 15,
   "answer_count": 0,

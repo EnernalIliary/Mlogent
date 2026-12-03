@@ -26,6 +26,16 @@
 - 证据锚点来自冻结审核账本或歧义挑战集；缺少直接证据的 unsupported 样本保持无锚点状态。
 - 切片 SHA-256、来源文件哈希、选择策略和样本计数见 `final_answer_quality_slice_v1_manifest.json`。
 
+JSONL 是样本数据的权威文件，旁边的 manifest 声明其 SHA-256 和结构契约。Harness 对 JSONL 做一次 `read_bytes()`，从这份 byte snapshot 计算 SHA-256，并解析同一份 bytes；之后才接受评分。它还检查 B2 来源文件的实际 SHA-256、父 corpus digest、Schema/版本、15 条计数、三类各 5 条、唯一且非空的 sample ID/Fact Group，以及只含 Calibration 的单审核者开发角色。digest 缺失、格式错误或与实际字节不一致时会在评分前失败。每份报告记录实际 digest、样本 ID digest、类别计数、Fact Group 计数和 digest，以及 evaluator 版本；generation run manifest 也必须绑定实际 slice、样本 ID 和 Fact Group digest。Harness 只写单独的报告路径，不会覆盖切片或输入 manifest。
+
+## Issue #6：切片完整性加固
+
+当前权威 JSONL 的 SHA-256 为 `4c3557cef88d1c97999fa4f3a77db674d019e4827bf682a0786ad4ecb90e3d1e`；报告从实际读取的字节计算出同一值，并记录 `hash_and_parse_same_byte_snapshot=true`。Harness 同时验证 manifest 中列出的 6 个冻结 B2 来源文件哈希及父 corpus SHA-256 `6319a0a6bb8a73068c811074a972de7d37cb3182b7b4fa70a1b715b5aeb41e99`。
+
+运行记录包含 slice schema/version、数据集与父 corpus 版本、15 条样本数、`5/5/5` 类别分布、样本 ID SHA-256、15 个唯一 Fact Group 的计数和摘要，以及 evaluator 版本 `final-answer-quality-eval-v1.1.0`。生成模型的 run manifest 必须带入实际 slice、样本 ID 和 Fact Group 摘要，否则拒绝评分。
+
+Fail-closed 回归覆盖：切片字节在 manifest digest 不变时被更改、缺失/格式错误/错误 digest、缺失或重复 sample ID、缺失或重复 Fact Group、错误样本数或类别分布、manifest/row schema 不匹配、冻结来源哈希或父 corpus 不匹配、run manifest 错误绑定、报告路径覆盖输入被拒绝，以及未变更切片的成功绑定。14 项最终答案 harness 测试通过。
+
 若后续使用这个切片来调整 prompt 或实现，所有相关判断都属于开发过程。冻结 Validation 只能在模型、prompt 和评估流程固定后做一次性留出评估；一旦结果影响开发，就要把用到的 Validation 样本及 Fact Group 标成开发数据，不能再称为独立留出。不得用模型裁判替代人工证据审核。
 
 ## Harness 的评估边界
@@ -52,7 +62,7 @@ python tests/kbruntime/final_answer_quality_eval.py
 
 ## 本轮验证
 
-- B2 回归 + 最终答案 harness：15/15 PASS，其中 B2 evaluator 10/10、答案切片/harness 5/5。
+- B2 回归 + 最终答案 harness：24/24 PASS，其中 B2 evaluator 10/10、答案切片/harness 14/14。
 - Knowledge Quality：6/6 PASS。
 - KB Runtime：23/23 PASS；执行时出现既有 `knowledge/tools/check_en.py:28` `SyntaxWarning`，不影响通过结果。
 - Repo Manifest：400/400 PASS；`git diff --check`：PASS。

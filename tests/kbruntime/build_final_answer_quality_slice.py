@@ -13,16 +13,25 @@ sys.path.insert(0, str(ROOT / "tests/kbruntime"))
 import run_knowledge_quality_b2 as b2  # noqa: E402
 
 SLICE_VERSION = "final-answer-quality-slice-v1.0.0"
+SLICE_SCHEMA = "final-answer-quality-slice/v1"
 DATASET_VERSION = "knowledge-quality-b2-v1.0.0"
 ROWS_PER_CLASS = 5
 LABELS = ("answerable", "unsupported", "ambiguous")
+EXPECTED_CLASS_COUNTS = {label: ROWS_PER_CLASS for label in LABELS}
 OUTPUT = ROOT / "tests/kbruntime/final_answer_quality_slice_v1.jsonl"
 MANIFEST_OUTPUT = ROOT / "tests/kbruntime/final_answer_quality_slice_v1_manifest.json"
 B2_MANIFEST = ROOT / "tests/kbruntime/knowledge_quality_b2_manifest.json"
+SOURCE_FILES = (
+    b2.LEDGER, b2.CANDIDATES, b2.CHALLENGE, b2.B1_MANIFEST, b2.B1_MIGRATION, B2_MANIFEST,
+)
 
 
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _digest_ids(values: list[str]) -> str:
+    return _sha(("\n".join(values) + "\n").encode("utf-8"))
 
 
 def _line_ranges(value: object) -> list[list[int]]:
@@ -110,6 +119,7 @@ def build_slice() -> tuple[list[dict], dict]:
     for row in selected:
         origin = challenge.get(row["id"]) if row.get("challenge") else ledger.get(row["id"], {})
         slice_rows.append({
+            "schema": SLICE_SCHEMA,
             "slice_version": SLICE_VERSION,
             "dataset_version": DATASET_VERSION,
             "b2_corpus_sha256": corpus["corpus_sha256"],
@@ -137,10 +147,11 @@ def build_slice() -> tuple[list[dict], dict]:
     if any(row["source_split"] != "calibration" for row in slice_rows):
         raise ValueError("final-answer development slice must not use Validation")
 
-    files = (b2.LEDGER, b2.CANDIDATES, b2.CHALLENGE, b2.B1_MANIFEST, b2.B1_MIGRATION,
-             B2_MANIFEST)
+    sample_ids = [row["sample_id"] for row in slice_rows]
+    fact_group_ids = sorted(row["fact_group_id"] for row in slice_rows)
     manifest = {
         "schema": "final-answer-quality-slice-manifest/v1",
+        "slice_schema": SLICE_SCHEMA,
         "slice_version": SLICE_VERSION,
         "dataset_version": DATASET_VERSION,
         "parent_b2_corpus_sha256": corpus["corpus_sha256"],
@@ -151,6 +162,16 @@ def build_slice() -> tuple[list[dict], dict]:
         "sample_count": len(slice_rows),
         "class_counts": dict(Counter(row["knowledge_answerability"] for row in slice_rows)),
         "fact_group_count": len({row["fact_group_id"] for row in slice_rows}),
+        "integrity_contract": {
+            "sample_count": len(slice_rows),
+            "class_counts": EXPECTED_CLASS_COUNTS,
+            "sample_ids_unique": True,
+            "fact_groups_unique": True,
+            "source_split": "calibration",
+            "evaluation_role": "development_slice",
+        },
+        "sample_ids_sha256": _digest_ids(sample_ids),
+        "fact_group_ids_sha256": _digest_ids(fact_group_ids),
         "validation_rows_used": 0,
         "validation_fact_groups_used": 0,
         "labels_changed": False,
@@ -159,7 +180,7 @@ def build_slice() -> tuple[list[dict], dict]:
         "single_reviewer_policy": "one reviewer; model judges may only be auxiliary",
         "source_files": {
             str(path.relative_to(ROOT)): {"sha256": _sha(path.read_bytes())}
-            for path in files
+            for path in SOURCE_FILES
         },
     }
     encoded = "".join(json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
