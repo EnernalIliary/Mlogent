@@ -56,6 +56,33 @@ class CorpusBoundary(unittest.TestCase):
         self.assertTrue(all(hit["parser"] == "python-ast" for hit in hits))
         self.assertFalse(any(hit["path"].startswith("tests/") for hit in hits))
 
+    def test_builtin_readonly_list_matches_writable_counter_semantics(self):
+        semantics = json.loads((ROOT / "tools" / "instr_semantics.json").read_text(encoding="utf-8"))
+        readonly = semantics["builtin_readonly_vars"]
+        self.assertEqual(len(readonly), 33)
+        self.assertNotIn("@counter", readonly)
+        self.assertIn("@counter", semantics["builtin_special_writable"])
+        article = (ROOT / "knowledge/06-mlog/M02-变量与作用域.md").read_text(encoding="utf-8")
+        self.assertIn("33 entries", article)
+        self.assertIn("non-constant variable", article)
+
+    def test_processor_coordinates_are_tile_center_coordinates_in_pinned_source(self):
+        article = (ROOT / "knowledge/06-mlog/M02-变量与作用域.md").read_text(encoding="utf-8")
+        source = (ROOT / "Mindustry-Source/core/src/mindustry/core/World.java").read_text(encoding="utf-8")
+        self.assertIn("center coordinates in **tile units**", article)
+        self.assertIn("pinned to v159.3 source", article)
+        self.assertIn("Whole numbers are at centers of tiles", source)
+
+    def test_processor_and_display_draw_buffers_have_separate_caps(self):
+        article = (ROOT / "knowledge/06-mlog/M05-绘制与文本.md").read_text(encoding="utf-8")
+        executor = (ROOT / "Mindustry-Source/core/src/mindustry/logic/LExecutor.java").read_text(encoding="utf-8")
+        display = (ROOT / "Mindustry-Source/core/src/mindustry/world/blocks/logic/LogicDisplay.java").read_text(encoding="utf-8")
+        self.assertIn("256 commands", article)
+        self.assertIn("1024 queued commands", article)
+        self.assertIn("maxGraphicsBuffer = 256", executor)
+        self.assertIn("maxDisplayBuffer = 1024", executor)
+        self.assertIn("maxDisplayBuffer - commands.size", display)
+
 
 class FtsScope(unittest.TestCase):
     def test_version_filter_matches_release_tag_without_prefix_false_positives(self):
