@@ -185,12 +185,33 @@ def _require_local_filesystem(path: Path) -> dict:
 
 
 def require_wal(connection: sqlite3.Connection) -> str:
-    """Enable WAL and reject connections where SQLite did not enable it."""
-    row = connection.execute("PRAGMA journal_mode=WAL").fetchone()
-    mode = str(row[0] if row else "").lower()
-    if mode != "wal":
-        raise WorkflowDBError("SQLite WAL is required, but journal_mode is %r" % mode)
-    return mode
+    """Enable WAL and reject connections where SQLite did not enable it.
+
+    Simultaneous first opens can contend while SQLite changes the journal mode.
+    Some SQLite builds return SQLITE_BUSY from this PRAGMA before the
+    connection's busy timeout is applied, so retry this bounded transition.
+    """
+    deadline = time.monotonic() + BUSY_TIMEOUT_MS / 1000
+    last_error = None
+    mode = ""
+    while True:
+        try:
+            row = connection.execute("PRAGMA journal_mode=WAL").fetchone()
+            mode = str(row[0] if row else "").lower()
+            last_error = None
+            if mode == "wal":
+                return mode
+            raise WorkflowDBError("SQLite WAL is required, but journal_mode is %r" % mode)
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc).lower() and "busy" not in str(exc).lower():
+                raise
+            last_error = exc
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            if last_error is not None:
+                raise last_error
+            raise WorkflowDBError("SQLite WAL is required, but journal_mode is %r" % mode)
+        time.sleep(min(0.05, remaining))
 
 
 def connect(path: str | os.PathLike | None = None, *, readonly: bool = False,

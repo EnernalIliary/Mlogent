@@ -60,6 +60,8 @@ Calibration 仅用于离线阈值扫描，选中信号为 `candidate_term_covera
 - B2 结构回归：7/7 PASS。
 - Knowledge Quality：6/6 PASS。
 - KB Runtime：23/23 PASS。
+- Resource Scheduler：14/14 PASS；Workflow DB：13/13 PASS。
+- `python gate.py`：PASS，57/67 passed、9 SKIP（外部项目/工具缺失）、1 WARN（当前工作区没有 active SQLite）；无 FAIL。
 - `knowledge/tools/check_kb.py --strict`：PASS，0 errors、333 warnings。
 - `knowledge/tools/build_index.py --check --quiet`：PASS。
 - Repo Manifest：PASS，395 个文件与 `MANIFEST.repo.sha256` 一致。

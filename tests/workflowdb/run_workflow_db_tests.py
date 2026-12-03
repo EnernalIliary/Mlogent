@@ -45,6 +45,25 @@ class WorkflowDBTests(unittest.TestCase):
         self.assertEqual(summary["row_counts"]["tasks"], 0)
         self.assertEqual(summary["row_counts"]["task_events"], 0)
 
+    def test_wal_enable_retries_concurrent_journal_mode_transition(self):
+        class Cursor:
+            def fetchone(self):
+                return ("wal",)
+
+        class LockedThenWal:
+            calls = 0
+
+            def execute(self, statement):
+                self.calls += 1
+                if self.calls < 3:
+                    raise sqlite3.OperationalError("database is locked")
+                return Cursor()
+
+        connection = LockedThenWal()
+        with patch.object(db, "BUSY_TIMEOUT_MS", 1000):
+            self.assertEqual(db.require_wal(connection), "wal")
+        self.assertEqual(connection.calls, 3)
+
     def test_repeating_migrations_is_idempotent(self):
         first = db.initialize(self.path)
         summary_first = db.database_summary(self.path)

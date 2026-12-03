@@ -153,9 +153,9 @@ class ResourceSchedulerTests(unittest.TestCase):
                                  str(db.resolve()), operation="read", capacity=4)
         entered = threading.Event()
         calls = []
-        def build_unlocked(quiet=False):
+        def build_unlocked(quiet=False, output=None):
             entered.set()
-            calls.append(quiet)
+            calls.append((quiet, output))
             return {"ok": True}
         with patch.object(resource_module, "SCHEDULER", self.scheduler), \
                 patch.object(kb, "DB_PATH", db), \
@@ -167,7 +167,7 @@ class ResourceSchedulerTests(unittest.TestCase):
             thread.join(2)
         self.assertFalse(thread.is_alive())
         self.assertTrue(entered.is_set())
-        self.assertEqual(calls, [True])
+        self.assertEqual(calls, [(True, None)])
 
     def test_shared_reads_then_exclusive_writer(self):
         entered = threading.Barrier(3)
