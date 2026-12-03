@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "kbruntime"))
 
 from analyze_quality_thresholds import analyze
-from build_quality_manifest import build
+from build_quality_manifest import build, knowledge_snapshot_blockers
 
 
 def sample(label: str, value: float) -> dict:
@@ -66,20 +66,44 @@ class QualityGateTests(unittest.TestCase):
         self.assertFalse(result["target_split_sizes_met"])
         self.assertEqual(result["review_governance"]["inter_rater_reliability"], "not_applicable")
         self.assertEqual(result["curator_review_split_label_counts"]["calibration"], {
-            "ambiguous": 14, "answerable": 66, "unsupported": 27,
+            "ambiguous": 14, "answerable": 81, "unsupported": 31,
         })
         self.assertEqual(result["curator_review_split_label_counts"]["validation"], {
-            "ambiguous": 12, "answerable": 97, "unsupported": 20,
+            "ambiguous": 11, "answerable": 100, "unsupported": 22,
         })
-        self.assertEqual(result["curator_review_ledger_count"], 264)
-        self.assertEqual(result["curator_review_knowledge_labels_assigned"], 236)
+        self.assertEqual(result["curator_review_ledger_count"], 300)
+        self.assertEqual(result["curator_review_knowledge_labels_assigned"], 259)
         self.assertEqual(result["review_candidate_split_counts"], {
             "calibration": 151, "validation": 149,
         })
         self.assertEqual(result["review_candidate_topic_group_count"], 96)
         self.assertIn("ambiguous", result["split_quality_requirements"]["minimum_per_label"])
-        self.assertTrue(any("timestamps" in blocker for blocker in result["manifest_freeze_blockers"]))
-        self.assertEqual(result["unreviewed_candidate_count"], 36)
+        self.assertFalse(any("timestamps" in blocker for blocker in result["manifest_freeze_blockers"]))
+        self.assertTrue(any("mixed Knowledge snapshots" in blocker for blocker in result["manifest_freeze_blockers"]))
+        self.assertEqual(result["unreviewed_candidate_count"], 0)
+
+    def test_scored_rows_require_one_complete_clean_snapshot(self):
+        now = "2026-12-03T00:00:00Z"
+        snapshot = {"scope": "knowledge", "source_revision": "a" * 40,
+                    "corpus_sha256": "b" * 64, "source_worktree_dirty": False}
+        item = {"knowledge_answerability": "answerable",
+                "review_governance": {"reviewed_at": now},
+                "knowledge_corpus_snapshot": snapshot}
+        alternate = dict(snapshot, corpus_sha256="c" * 64)
+        rechecked = dict(item, adjudication_history=[
+            {"superseded_by_reviewed_at": now, "readjudication_corpus": alternate},
+        ])
+        self.assertEqual(knowledge_snapshot_blockers([item, item]), [])
+        self.assertEqual(knowledge_snapshot_blockers([rechecked, rechecked]), [])
+        with self.subTest("mixed after evidence recheck"):
+            self.assertRegex(knowledge_snapshot_blockers([item, rechecked])[0], "mixed")
+        with self.subTest("same digest with different source revision"):
+            other = dict(item, knowledge_corpus_snapshot=dict(snapshot, source_revision="f" * 40))
+            self.assertRegex(knowledge_snapshot_blockers([item, other])[0], "mixed")
+        with self.subTest("missing or dirty provenance"):
+            dirty = dict(item, knowledge_corpus_snapshot=dict(snapshot, source_worktree_dirty=True))
+            missing = dict(item, knowledge_corpus_snapshot=None)
+            self.assertRegex(knowledge_snapshot_blockers([dirty, missing])[0], "2 scored")
 
     def test_manifest_freeze_flag_refuses_incomplete_dataset(self):
         with self.assertRaisesRegex(ValueError, "cannot freeze knowledge-quality dataset"):

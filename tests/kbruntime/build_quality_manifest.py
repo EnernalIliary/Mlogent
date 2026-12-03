@@ -7,6 +7,7 @@ from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,6 +16,39 @@ SOURCE = ROOT / "tests/kbruntime/golden_knowledge.jsonl"
 CANDIDATES = ROOT / "tests/kbruntime/knowledge_quality_candidate_pool.jsonl"
 REVIEW_LEDGER = ROOT / "tests/kbruntime/knowledge_quality_review_ledger.jsonl"
 ALLOWED = {"answerable", "unsupported", "out_of_scope", "ambiguous"}
+
+
+def knowledge_snapshot_blockers(ledger: list[dict]) -> list[str]:
+    """Require a single complete, clean provenance for scored adjudications."""
+    identities = set()
+    incomplete = 0
+    for row in ledger:
+        if row.get("knowledge_answerability") not in ALLOWED - {"out_of_scope"}:
+            continue
+        snapshot = row.get("knowledge_corpus_snapshot") or {}
+        # The original snapshot remains in the ledger when a later evidence
+        # review explicitly records a different corpus.
+        reviewed_at = row["review_governance"].get("reviewed_at")
+        for entry in reversed(row.get("adjudication_history", [])):
+            if reviewed_at and entry.get("superseded_by_reviewed_at") == reviewed_at:
+                if "readjudication_corpus" in entry:
+                    snapshot = entry["readjudication_corpus"] or {}
+                break
+        revision = snapshot.get("source_revision")
+        checksum = snapshot.get("corpus_sha256")
+        if (snapshot.get("scope") != "knowledge"
+                or snapshot.get("source_worktree_dirty") is not False
+                or not re.fullmatch(r"[0-9a-f]{40}", str(revision))
+                or not re.fullmatch(r"[0-9a-f]{64}", str(checksum))):
+            incomplete += 1
+        else:
+            identities.add((revision, checksum))
+    blockers = []
+    if incomplete:
+        blockers.append(f"{incomplete} scored records lack complete clean Knowledge snapshot provenance.")
+    if len(identities) > 1:
+        blockers.append("Scored records use mixed Knowledge snapshots (revision and corpus SHA-256).")
+    return blockers
 
 
 def digest(path: Path) -> str:
@@ -181,6 +215,7 @@ def build(*, freeze: bool = False) -> dict:
     knowledge_snapshot_revisions = Counter()
     knowledge_snapshot_digests = Counter()
     ledger_split_label_counts = Counter()
+    ledger_by_id = {row.get("id"): row for row in review_ledger}
     for row in review_ledger:
         ident = row.get("id")
         if ident in ledger_ids:
@@ -262,6 +297,13 @@ def build(*, freeze: bool = False) -> dict:
                 labeled_version_environment_statuses["checked"] += 1
             else:
                 labeled_version_environment_statuses["needs_review"] += 1
+        if row.get("review_disposition") == "cross_split_overlap_excluded":
+            counterpart = ledger_by_id.get(row.get("cross_split_overlap_with"), {})
+            if (knowledge_label is not None or not row.get("overlap_reason")
+                    or row.get("canonical_question_id") != ident or row.get("duplicate_of") is not None
+                    or counterpart.get("knowledge_answerability") not in ALLOWED - {"out_of_scope"}
+                    or counterpart.get("split_candidate") == row.get("split_candidate")):
+                raise ValueError("invalid cross-split overlap exclusion: " + str(ident))
         if row.get("review_disposition") == "duplicate_or_topic_overlap":
             if not row.get("canonical_question_id") or not row.get("overlap_reason"):
                 raise ValueError("duplicate/overlap lacks canonical relation: " + str(ident))
@@ -366,7 +408,7 @@ def build(*, freeze: bool = False) -> dict:
                             candidate_split_counts.get("validation", 0) >= 100 and
                             all(row.get("review_status") == "pending_evidence_review"
                                 for row in candidates))
-    freeze_blockers = []
+    freeze_blockers = knowledge_snapshot_blockers(review_ledger)
     if distribution_missing:
         freeze_blockers.append("Calibration/Validation sample or class minimums not met: " + "; ".join(distribution_missing) + ".")
     # Candidate pool remains an unlabeled work queue; final dispositions live in the ledger.
