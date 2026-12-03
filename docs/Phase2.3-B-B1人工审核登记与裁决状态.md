@@ -697,3 +697,20 @@ Validation 当前共有 answerable 76、unsupported 20、ambiguous 11，共 107 
 | **合计** | **147** | **47** | **26** | **220** | 两个 split 的 ambiguous 均未达 20 |
 
 本轮 Calibration 净增 63 条 Knowledge 标签；连同此前 Validation 批次，本轮总计新增 76 条标签。当前审核账本 237 条，候选池尚有 63 条无账本终态。Manifest 冻结仍受 Calibration/Validation 的 `ambiguous` 最低数量、63 条未裁决候选及历史审核时间缺失阻塞；不能启动 B2、阈值生成或 MCP 默认行为调整。
+
+### 2026-12-03 PR #1 续审
+
+本批补记 27 条候选处置，其中 16 条为 Knowledge `answerable`，8 条是同 split 的重复或事实重叠，3 条题面无效。另对 10 条旧账本记录重新核对了证据，记录本次复核时间，原审核时间仍在历史项中标为未知。裁决使用单审核者账本和 Vanilla 语料，DP、System Answerability 和活动索引检索信号均未评估。
+
+| Split | answerable | unsupported | ambiguous | out_of_scope | 有效总数 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Calibration | 66 | 27 | 14 | 0 | 107 |
+| Validation | 97 | 20 | 12 | 0 | 129 |
+
+本批新增 4 条题库与 Knowledge 答案冲突的记录（BENCH.0228、.0232、.0284、.0296）。逐题保留候选原答和限定后的回答依据。账本累计 20 条重复或事实重叠处置。Manifest 通过了 canonical 与 fact-group 的结构检查。全量语义近重复核查尚未完成。
+
+**证据快照**。固定仓库 revision 为 `47969b3b71f84edbf1a882ce886f68e88536c19a`。按照当前构建器的输入清单与原始字节哈希，从该提交独立计算的语料摘要为 `eb6a94e90ae444d2918fc672fb2be48b469b55618ff20abac02791c822c3cc25`。Issue 指定的活动索引摘要为 `ba04fdff967080f0236fc967dc86c752ded693cc384aac155d30479883c66e14`。云端没有该活动索引，本轮保留两种来源的标识，待核对原索引的构建输入清单。独立源码锚点检验使用 Mindustry v159.3 commit `58118440b981e4f96f75491ba776ca19e6c7ff18`。
+
+**冻结状态**。Calibration 和 Validation 的 `ambiguous` 分别还差 6 和 8 条。另有 36 条候选待裁决、31 条历史记录待复核。冻结门禁按预期拒绝，活动索引检索和全量语义去重尚未验证。若穷尽候选后仍有缺口，可提交独立挑战样本方案供评审。建议预先定义题型与纳入规则，从固定语料中挑选存在至少两种可由不同锚点解释、且答案会随题面缺失限定而改变的问题。用事实组切分并核查与现有题库的语义重叠，再按单审核者规则裁决；这批样本须在查看任何阈值表现前确定。
+
+**验证**。Knowledge Quality 5/5 PASS，KB Runtime 18/18 PASS，Repo Manifest PASS，`git diff --check` PASS。冻结未通过。活动索引检索与全量语义近重复检查未运行。

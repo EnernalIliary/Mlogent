@@ -66,20 +66,20 @@ class QualityGateTests(unittest.TestCase):
         self.assertFalse(result["target_split_sizes_met"])
         self.assertEqual(result["review_governance"]["inter_rater_reliability"], "not_applicable")
         self.assertEqual(result["curator_review_split_label_counts"]["calibration"], {
-            "ambiguous": 14, "answerable": 59, "unsupported": 27,
+            "ambiguous": 14, "answerable": 66, "unsupported": 27,
         })
         self.assertEqual(result["curator_review_split_label_counts"]["validation"], {
-            "ambiguous": 12, "answerable": 88, "unsupported": 20,
+            "ambiguous": 12, "answerable": 97, "unsupported": 20,
         })
-        self.assertEqual(result["curator_review_ledger_count"], 237)
-        self.assertEqual(result["curator_review_knowledge_labels_assigned"], 220)
+        self.assertEqual(result["curator_review_ledger_count"], 264)
+        self.assertEqual(result["curator_review_knowledge_labels_assigned"], 236)
         self.assertEqual(result["review_candidate_split_counts"], {
             "calibration": 151, "validation": 149,
         })
         self.assertEqual(result["review_candidate_topic_group_count"], 96)
         self.assertIn("ambiguous", result["split_quality_requirements"]["minimum_per_label"])
         self.assertTrue(any("timestamps" in blocker for blocker in result["manifest_freeze_blockers"]))
-        self.assertEqual(result["unreviewed_candidate_count"], 63)
+        self.assertEqual(result["unreviewed_candidate_count"], 36)
 
     def test_manifest_freeze_flag_refuses_incomplete_dataset(self):
         with self.assertRaisesRegex(ValueError, "cannot freeze knowledge-quality dataset"):
