@@ -14,6 +14,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from typing import Callable, Mapping
 
 
@@ -43,15 +44,27 @@ def projection_path(value: str, *, workspace_root: Path) -> Path:
     return path
 
 
-def bounded_worker(command: list[str], *, workspace_root: Path, timeout: float, result_limit: int) -> str:
+def bounded_worker(command: list[str], *, workspace_root: Path, timeout: float,
+                   result_limit: int, cancellation_token=None) -> str:
     # Files avoid holding unbounded pipe data in memory and let us reap the worker
     # even if a descendant briefly survives and still holds an output descriptor.
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
         proc = subprocess.Popen(command, cwd=workspace_root, stdout=stdout, stderr=stderr,
                                 stdin=subprocess.DEVNULL, start_new_session=os.name != "nt")
+        deadline = time.monotonic() + timeout
         try:
-            proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired as exc:
+            while True:
+                if cancellation_token is not None and cancellation_token.is_set():
+                    raise RuntimeError("simulation was cancelled")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(command, timeout)
+                try:
+                    proc.wait(timeout=min(.1, remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        except (subprocess.TimeoutExpired, RuntimeError) as exc:
             try:
                 if os.name == "nt":
                     # The simulator owns a KILL_ON_JOB_CLOSE job for its JVM.
@@ -61,6 +74,8 @@ def bounded_worker(command: list[str], *, workspace_root: Path, timeout: float, 
             except ProcessLookupError:
                 pass
             proc.wait(timeout=3)
+            if isinstance(exc, RuntimeError):
+                raise
             raise RuntimeError(f"simulation exceeded the {timeout:g}s wall-clock limit") from exc
         if proc.returncode:
             stderr.seek(0)

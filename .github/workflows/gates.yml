@@ -17,13 +17,39 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
       - name: Repo integrity (tools / tests / rules)
-        run: python tools/check_manifest.py
+        run: |
+          python - <<'PY'
+          import re
+          import subprocess
+          import sys
+
+          result = subprocess.run(
+              [sys.executable, "tools/check_manifest.py"],
+              capture_output=True, text=True, encoding="utf-8", errors="replace",
+          )
+          sys.stdout.write(result.stdout)
+          sys.stderr.write(result.stderr)
+          detail_lines = (result.stdout + "\n" + result.stderr).splitlines()
+          for line in detail_lines:
+              match = re.fullmatch(r"(MISSING|UNLISTED|DIFF)\s+(.+)", line)
+              if match:
+                  print(f"::error file={match.group(2)}::{match.group(1)} in MANIFEST.repo.sha256")
+          if result.returncode:
+              for line in detail_lines:
+                  if line.strip():
+                      print(f"::error::{line}")
+              if not any(line.strip() for line in detail_lines):
+                  print(f"::error::check_manifest.py exited with status {result.returncode} without output")
+          raise SystemExit(result.returncode)
+          PY
 
       - name: Golden corpus (blueprints byte-for-byte)
         run: python tests/run_tests.py
@@ -39,3 +65,48 @@ jobs:
 
       - name: Knowledge schema
         run: python knowledge/tools/check_kb.py --root knowledge --all
+
+      - name: Final-answer integrity regressions (16 tests)
+        run: python tests/kbruntime/test_final_answer_quality_eval.py
+
+      - name: B2 dataset regressions (10 tests)
+        run: python tests/kbruntime/test_knowledge_quality_b2.py
+
+      - name: Mindustry source for frozen evidence
+        uses: actions/checkout@v4
+        with:
+          repository: Anuken/Mindustry
+          ref: 58118440b981e4f96f75491ba776ca19e6c7ff18
+          path: Mindustry-Source
+          persist-credentials: false
+
+      - name: Verify pinned Mindustry source revision
+        run: |
+          test "$(git -C Mindustry-Source rev-parse HEAD)" = "58118440b981e4f96f75491ba776ca19e6c7ff18"
+          test -f Mindustry-Source/core/src/mindustry/logic/LExecutor.java
+
+      - name: Knowledge Quality gate - threshold separation
+        run: python tests/kbruntime/test_knowledge_quality_gates.py -k test_threshold_scan_keeps_ambiguous_and_out_of_scope_separate
+
+      - name: Knowledge Quality gate - ambiguous minimum
+        run: python tests/kbruntime/test_knowledge_quality_gates.py -k test_threshold_scan_requires_ambiguous_minimum_without_merging_it
+
+      - name: Knowledge Quality gate - current manifest
+        run: python tests/kbruntime/test_knowledge_quality_gates.py -k test_threshold_scan_is_blocked_by_current_manifest
+
+      - name: Knowledge Quality gate - benchmark and challenge counts
+        run: python tests/kbruntime/test_knowledge_quality_gates.py -k test_manifest_counts_benchmark_and_challenge_separately
+
+      - name: Knowledge Quality gate - clean corpus snapshot
+        run: python tests/kbruntime/test_knowledge_quality_gates.py -k test_scored_rows_require_one_complete_clean_snapshot
+
+      - name: Knowledge Quality gate - challenge freeze refusal
+        run: python tests/kbruntime/test_knowledge_quality_gates.py -k test_manifest_freeze_flag_refuses_missing_challenge
+
+      # The staging builder serializes vectors with NumPy even when tests use FakeEmbedder.
+      # Pin a Python 3.11-compatible version; no model/runtime package is needed.
+      - name: Install pinned NumPy for Knowledge Runtime regressions
+        run: python -m pip install --disable-pip-version-check numpy==2.2.6
+
+      - name: Knowledge Runtime regressions (24 tests)
+        run: python tests/kbruntime/run_kb_runtime_tests.py

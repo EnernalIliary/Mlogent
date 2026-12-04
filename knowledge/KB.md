@@ -94,8 +94,7 @@ For questions like "which turret is parallax (差扰)" or "what is the id of tem
 the upper half is the jargon of concepts and the toolchain (micro processor (微处) / accumulator pool (累积池) / payload (载荷) / diff (差分)…), the lower half is the **504 entities, three name columns** generated from
 `data/game/bundles/*.properties` + `data/game/aliases.json`
 (English id / official English name / official Chinese name / legacy and colloquial). When a search misses, change the word in this order:
-official name → English id → legacy translation → colloquial; `tools/kb_grep.py` and the MCP `mlog_kb` both match on the word surface,
-so changing the word works better than changing the question.
+official name → English id → legacy translation → colloquial. `mlog_kb` first checks exact, versioned data and then uses the indexed hybrid knowledge retriever when installed; `kb_grep.py` remains a dependency-free fallback.
 
 English readers (or English-only models) come in through `INDEX.en.md`: one line of English title + a one-sentence summary per article, 86 articles.
 
@@ -146,10 +145,9 @@ python knowledge/tools/extract_rt.py
 # 索引 / 门禁（--strict 让 warning 也阻断）
 python knowledge/tools/build_index.py
 python knowledge/tools/check_kb.py --all
-# 重建检索库：KB_ROOT 必须是仓库根，KB_DIR 指定输出目录
-$env:KB_ROOT='<仓库根>'; $env:KB_DIR='<临时目录>'
-python knowledge/tools/kb.py build
-# MCP 在跑时不要直接覆盖 out/_kb/kb.sqlite3（WinError 5），用 backup 原地发布
+# 重建检索库到 staging；不会覆盖当前活动索引
+python tools/kb.py build --output <临时目录>\kb.sqlite3
+# 审查后才显式发布；发布器留存 SQLite Backup API 回滚副本
 python knowledge/tools/publish_db.py <临时目录>\kb.sqlite3 out\_kb\kb.sqlite3
 # 发布后固定义务：三项校验（STRUCT/COUNT/RETRIEVAL）
 python knowledge/tools/postpublish.py --db out/_kb/kb.sqlite3 --staging <临时目录>\kb.sqlite3

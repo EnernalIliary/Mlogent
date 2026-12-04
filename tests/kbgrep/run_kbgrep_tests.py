@@ -11,12 +11,15 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TOOLS = os.path.join(ROOT, "tools")
 if TOOLS not in sys.path:
     sys.path.insert(0, TOOLS)
+_SCHEDULER_TEST_DIR = tempfile.TemporaryDirectory(prefix="mlog-kb-scheduler-")
+os.environ["MLOG_RESOURCE_DB"] = os.path.join(_SCHEDULER_TEST_DIR.name, "scheduler.sqlite3")
 
 import kb_grep  # noqa: E402
 
@@ -135,9 +138,10 @@ class McpSurface(unittest.TestCase):
 
     def test_it_answers_a_question(self):
         out = self.mcp.HANDLERS["mlog_kb"]({"query": "链接名 读档", "k": 3})
-        self.assertEqual(out["mode"], "keyword")
+        self.assertIn(out["mode"], ("hybrid", "sparse", "keyword"))
         self.assertTrue(out["count"] >= 1)
         self.assertIn("hits", out)
+        self.assertIn("path", out["hits"][0])
 
     def test_a_missing_query_is_an_error_not_an_empty_answer(self):
         with self.assertRaises(ValueError):

@@ -37,7 +37,9 @@ worker 与 artifact 存储器。进程执行器另接收工作区、总超时和
 读取当前限制。HTTP 的并发控制不迁移。
 模块导入不启动 JVM；`mlog_sim` 继续返回同样的文本、缓存引用和 MCP 图片内容。
 tracing 通过只读回调读取与 `mlog_fetch` 相同的 artifact 缓存，锁仍由入口持有。
-tasks 继续调用 taskstate，保持 `MLOG_TASK_DIR`、记录格式以及源码变化后阶段失效的规则。
+tasks 继续调用 taskstate facade，保留 `task_id`、记录字段和源码变化后阶段失效规则；旧
+`MLOG_TASK_DIR` 在迁移前继续使用 JSON，显式快照导入后由 Workflow DB 保存 revision / event，
+不要求 MCP 与评估调用方切换接口。
 queries 和 experiments 延迟加载原实现，不增加独立缓存或持久化目录。
 已移除没有调用方的旧进程内模拟器缓存和 `_run_code`，模拟仅走受限 worker 流程。
 检查算法暂时仍位于原模块；后续可以独立迁移，避免一次移动所有文件。

@@ -274,10 +274,13 @@ class PackageTests(unittest.TestCase):
         self.assertGreater(capabilities['count'], 0)
         catalogue = self.call('mlog_explore', {'action': 'list'})
         self.assertTrue(catalogue['templates'])
-        with patch('kb_grep.search', return_value=[{'title': 'result'}]) as search:
-            found = self.call('mlog_kb', {'query': '  processor  ', 'k': 100, 'kind': 'all'})
-            search.assert_called_once_with('processor', k=20, include_docs=True)
-            self.assertEqual(found['count'], 1)
+        import kb
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(kb, 'DB_PATH', Path(tmp) / 'no-index.sqlite3'), \
+                 patch('kb_grep.search', return_value=[{'title': 'result'}]) as search:
+                found = self.call('mlog_kb', {'query': '  processor  ', 'k': 100, 'kind': 'all'})
+                search.assert_called_once_with('processor', k=20, include_docs=True)
+                self.assertEqual(found['count'], 1)
 
 
 if __name__ == '__main__':

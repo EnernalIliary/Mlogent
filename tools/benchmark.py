@@ -34,6 +34,8 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
+import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -255,33 +257,36 @@ def _run(mlog: str, *, kind: str, rig: dict | None, ticks: int, itrace_vars=(),
     ``--ticks`` is, so the tick budget is the only currency that can be raised
     until a correct answer passes without also passing a wrong one.
     """
-    work = os.path.join(default_dir(), "work")
-    os.makedirs(work, exist_ok=True)
-    src = os.path.join(work, "answer.mlog")
-    with open(src, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(mlog)
-    cmd = [sys.executable, os.path.join(HERE, "mlogsim.py"), src,
-           "--ticks", str(ticks), "--json"]
-    trace_path = None
-    if itrace or itrace_vars:
-        trace_path = os.path.join(work, "itrace.tsv")
-        cmd += ["--itrace", trace_path]
-        for name in itrace_vars:
-            cmd += ["--itrace-var", name]
-    if kind == "scene":
-        sc = {"name": "bench", "version": 1,
-              "world": dict((rig or {}).get("world") or {"size": 64}),
-              "buildings": list((rig or {}).get("buildings") or []),
-              "units": list((rig or {}).get("units") or [])}
-        path = os.path.join(work, "rig.json")
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(sc, fh, ensure_ascii=False, indent=1)
-        cmd += ["--scene", path]
-    try:
-        out = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             timeout=180, cwd=ROOT)
-    except (OSError, subprocess.SubprocessError) as exc:
-        return None, exc
+    run_id = uuid.uuid4().hex
+    os.makedirs(default_dir(), exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="run-" + run_id + "-",
+                                     dir=default_dir()) as work:
+        src = os.path.join(work, "answer.mlog")
+        with open(src, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(mlog)
+        cmd = [sys.executable, os.path.join(HERE, "mlogsim.py"), src,
+               "--ticks", str(ticks), "--json"]
+        trace_path = None
+        if itrace or itrace_vars:
+            trace_path = os.path.join(work, "itrace.tsv")
+            cmd += ["--itrace", trace_path]
+            for name in itrace_vars:
+                cmd += ["--itrace-var", name]
+        if kind == "scene":
+            sc = {"name": "bench", "version": 1,
+                  "world": dict((rig or {}).get("world") or {"size": 64}),
+                  "buildings": list((rig or {}).get("buildings") or []),
+                  "units": list((rig or {}).get("units") or [])}
+            path = os.path.join(work, "rig.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(sc, fh, ensure_ascii=False, indent=1)
+            cmd += ["--scene", path]
+        try:
+            out = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 timeout=180, cwd=ROOT)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return None, exc
+        trace_data = _read_itrace(trace_path) if trace_path else None
     text = out.stdout.decode("utf-8", "replace")
     match = re.search(r"(\[.*\]|\{.*\})\s*$", text, re.S)
     if not match:
@@ -294,10 +299,11 @@ def _run(mlog: str, *, kind: str, rig: dict | None, ticks: int, itrace_vars=(),
     rec = data[0] if isinstance(data, list) and data else data
     if not isinstance(rec, dict):
         return None, RuntimeError("unexpected executor answer")
+    rec["run_id"] = run_id
     if rec.get("error"):
         return None, RuntimeError(str(rec["error"]))
-    if trace_path:
-        rec["history"], rec["executed"] = _read_itrace(trace_path)
+    if trace_data is not None:
+        rec["history"], rec["executed"] = trace_data
     return rec, None
 
 
@@ -363,8 +369,13 @@ def record_run(**row) -> dict:
            "tool_accuracy": _float(row.get("tool_accuracy")),
            "repairs": _int(row.get("repairs")),
            "interventions": _int(row.get("interventions")),
-           "tokens_in": _int(row.get("tokens_in")),
-           "tokens_out": _int(row.get("tokens_out")),
+           "tokens_in": _optional_int(row.get("tokens_in")),
+           "tokens_out": _optional_int(row.get("tokens_out")),
+           "tokens_total": _optional_int(row.get("tokens_total")),
+           "tokens_cached": _optional_int(row.get("tokens_cached")),
+           "token_source": row.get("token_source") or None,
+           "token_complete": _optional_flag(row.get("token_complete")),
+           "tokenizer": row.get("tokenizer") or None,
            "seconds": _float(row.get("seconds")),
            "notes": row.get("notes") or ""}
     os.makedirs(default_dir(), exist_ok=True)
@@ -400,10 +411,12 @@ def score(runs: list[dict]) -> dict:
     if not runs:
         return {"runs": 0, "tasks": 0, "success_rate": 0.0, "first_pass_rate": 0.0,
                 "tokens_per_success": None, "token_efficiency": None,
+                "tokens_measured_runs": 0, "token_coverage": 0.0,
                 "mean_repairs": 0.0, "mean_tool_calls": 0.0,
                 "mean_tool_accuracy": None, "interventions": 0}
     wins = [r for r in runs if r.get("success")]
-    tokens = sum(r.get("tokens_in", 0) + r.get("tokens_out", 0) for r in runs)
+    measured = [r for r in runs if _token_total(r) is not None]
+    tokens = sum(_token_total(r) for r in measured)
     accuracies = [r["tool_accuracy"] for r in runs
                   if isinstance(r.get("tool_accuracy"), float)]
     return {
@@ -411,13 +424,32 @@ def score(runs: list[dict]) -> dict:
         "tasks": len({r.get("task") for r in runs}),
         "success_rate": round(len(wins) / len(runs), 4),
         "first_pass_rate": round(sum(1 for r in runs if r.get("first_pass")) / len(runs), 4),
-        "tokens_per_success": round(tokens / len(wins), 1) if wins else None,
-        "token_efficiency": round(len(wins) / tokens, 6) if tokens else None,
+        "tokens_measured_runs": len(measured),
+        "token_coverage": round(len(measured) / len(runs), 4),
+        "tokens_per_success": round(tokens / len([r for r in wins if _token_total(r) is not None]), 1)
+        if any(r.get("success") and _token_total(r) is not None for r in runs) else None,
+        "token_efficiency": round(len([r for r in wins if _token_total(r) is not None]) / tokens, 6)
+        if tokens else None,
         "mean_repairs": round(sum(r.get("repairs", 0) for r in runs) / len(runs), 2),
         "mean_tool_calls": round(sum(r.get("tool_calls", 0) for r in runs) / len(runs), 2),
         "mean_tool_accuracy": round(sum(accuracies) / len(accuracies), 4) if accuracies else None,
         "interventions": sum(r.get("interventions", 0) for r in runs),
     }
+
+
+def _token_total(row: dict) -> int | None:
+    total = _optional_int(row.get("tokens_total"))
+    if total is not None:
+        return total
+    # Older rows have no measurement metadata. Their defaulted 0/0 pair was
+    # commonly produced by omitted CLI arguments, so do not rank it as measured.
+    if "token_complete" not in row and row.get("tokens_in") == 0 and row.get("tokens_out") == 0:
+        return None
+    tokens_in = _optional_int(row.get("tokens_in"))
+    tokens_out = _optional_int(row.get("tokens_out"))
+    if tokens_in is None or tokens_out is None:
+        return None
+    return tokens_in + tokens_out
 
 
 def by_model(runs: list[dict]) -> dict:
@@ -437,6 +469,20 @@ def _int(value) -> int:
         return int(float(value or 0))
     except (TypeError, ValueError):
         return 0
+
+
+def _optional_int(value):
+    if value in (None, ""):
+        return None
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number >= 0 else None
+
+
+def _optional_flag(value):
+    return None if value in (None, "") else _flag(value)
 
 
 def _float(value):

@@ -1120,17 +1120,20 @@ for _work_name, _work_handler in list(HANDLERS.items()):
 _install_veto(HANDLERS, TOOLS, _wc)
 
 
-def _reply(rid, result=None, error=None):
+def _reply(rid, result=None, error=None, *, emit=None):
     msg = {"jsonrpc": "2.0", "id": rid}
     if error is not None:
         msg["error"] = error
     else:
         msg["result"] = result
-    sys.stdout.write(json.dumps(msg, ensure_ascii=False) + "\n")
-    sys.stdout.flush()
+    if emit is None:
+        sys.stdout.write(json.dumps(msg, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+    else:
+        emit(msg)
 
 
-def handle(req):
+def handle(req, emit=None):
     method = req.get("method")
     rid = req.get("id")
     if method == "initialize":
@@ -1138,19 +1141,19 @@ def handle(req):
             "protocolVersion": PROTO,
             "capabilities": {"tools": {}},
             "serverInfo": {"name": NAME, "version": VERSION},
-        })
+        }, emit=emit)
     if method == "notifications/initialized":
         return
     if method == "ping":
-        return _reply(rid, {})
+        return _reply(rid, {}, emit=emit)
     if method == "tools/list":
-        return _reply(rid, {"tools": TOOLS})
+        return _reply(rid, {"tools": TOOLS}, emit=emit)
     if method == "tools/call":
         params = req.get("params") or {}
         name = params.get("name")
         fn = HANDLERS.get(name)
         if fn is None:
-            return _reply(rid, error={"code": -32602, "message": f"unknown tool {name}"})
+            return _reply(rid, error={"code": -32602, "message": f"unknown tool {name}"}, emit=emit)
         try:
             arguments = dict(params.get("arguments") or {})
             cache_mode = arguments.pop("cache", "auto")
@@ -1168,14 +1171,14 @@ def handle(req):
                 raise RuntimeError(out.get("error") or "world_server 返回失败")
             return _reply(rid, {"content": [{"type": "text",
                                              "text": json.dumps(out, ensure_ascii=False)}],
-                                "isError": False})
+                                "isError": False}, emit=emit)
         except Exception as exc:
             return _reply(rid, {"content": [{"type": "text",
                                              "text": "%s: %s" % (type(exc).__name__, exc)}],
-                                "isError": True})
+                                "isError": True}, emit=emit)
     if rid is None:
         return
-    return _reply(rid, error={"code": -32601, "message": f"method not found: {method}"})
+    return _reply(rid, error={"code": -32601, "message": f"method not found: {method}"}, emit=emit)
 
 
 def main():

@@ -35,6 +35,7 @@ import contextlib
 import io
 import json
 import os
+from pathlib import Path
 import pathlib
 import re
 import shutil
@@ -106,7 +107,16 @@ class Server:
             with urllib.request.urlopen(req, timeout=120) as r:
                 return r.status, json.load(r)
         except urllib.error.HTTPError as exc:
-            return exc.code, json.load(exc)
+            payload = json.load(exc)
+            if exc.code >= 500:
+                evidence = ROOT / 'out' / '_logicd_failures'
+                evidence.mkdir(parents=True, exist_ok=True)
+                record = {'path': path, 'request': obj, 'status': exc.code,
+                          'response': payload}
+                (evidence / 'last-http-500.json').write_text(
+                    json.dumps(record, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+                print('logicd 5xx evidence saved: %s' % (evidence / 'last-http-500.json'))
+            return exc.code, payload
 
     def delete(self, path):
         req = urllib.request.Request(self.base + path, method='DELETE')
@@ -518,11 +528,11 @@ def test_write_path(cap):
 # ---------------------------------------------------------------- half C
 
 FAKE = {
-    '好': {'code': 'sensor n container1 @copper\nprint n\nend', 'explanation': 'fake good'},
-    '幻觉': {'code': 'sensor x container9 @copper\nend', 'explanation': 'fake bad'},
-    '修好': [{'code': 'sensor x container9 @copper\nend'},
-             {'code': 'sensor n container1 @copper\nprint n\nend'}],
-    '慢': {'sleep': 2.0, 'code': 'noop\nend'},
+    '好': {'code': 'sensor n container1 @copper\nprint n\njump done always 0\ndone:\nend', 'explanation': 'fake good'},
+    '幻觉': {'code': 'sensor x container9 @copper\njump done always 0\ndone:\nend', 'explanation': 'fake bad'},
+    '修好': [{'code': 'sensor x container9 @copper\njump done always 0\ndone:\nend'},
+             {'code': 'sensor n container1 @copper\nprint n\njump done always 0\ndone:\nend'}],
+    '慢': {'sleep': 2.0, 'code': 'noop\njump done always 0\ndone:\nend'},
     '__default__': {'error': 'no fake response'},
 }
 
@@ -745,7 +755,7 @@ def test_jobs():
     job['attempts'] = 1
     store.save(job)
     q = jobqueue.Queue(store, provider=jobqueue.FakeProvider(
-        {'把铜': {'code': 'sensor n container1 @copper\nend'}}))
+        {'把铜': {'code': 'sensor n container1 @copper\njump done always 0\ndone:\nend'}}))
     need(q.resumed == 1, 'resumed %r job(s), want 1' % (q.resumed,))
     need(q.get(job['id'])['state'] == 'queued', 'a crashed running job was not requeued')
     q.drain()
@@ -812,7 +822,7 @@ def test_jobs():
     try:
         with contextlib.redirect_stderr(noise):
             stranded = jobqueue.Queue(strand_store, provider=jobqueue.FakeProvider(
-                {'把铜': {'code': 'sensor n container1 @copper\nend'}}))
+                {'把铜': {'code': 'sensor n container1 @copper\njump done always 0\ndone:\nend'}}))
             stranded.start()
             try:
                 one, _ = stranded.enqueue({'desc': '把铜打印出来（好）', 'links': JLINKS, 'ipt': 2})
@@ -930,7 +940,7 @@ def test_provider():
     tmp = tempfile.mkdtemp(prefix='mlogprov-')
     try:
         # 3. a fenced scripted reply drives the real queue to done
-        prov = MP.ScriptedProvider(['```json\n{"code": "set n 0\\nop add n n 1\\nprint n\\nend"}\n```'])
+        prov = MP.ScriptedProvider(['```json\n{"code": "set n 0\\nop add n n 1\\nprint n\\njump done always 0\\ndone:\\nend"}\n```'])
         q = jobqueue.Queue(jobqueue.Store(os.path.join(tmp, 'q1')), provider=prov)
         j, created = q.enqueue({'desc': 'scripted clean', 'links': LINKS,
                                 'origin': {'x': 1, 'y': 1}, 'snapshot': snap})
@@ -943,7 +953,7 @@ def test_provider():
         checks += 1
 
         # 4. a hallucinated link is refused (3 attempts, no code, fatal finding)
-        prov2 = MP.ScriptedProvider([{'code': 'sensor x container9 @copper\nend'}] * 3)
+        prov2 = MP.ScriptedProvider([{'code': 'sensor x container9 @copper\njump done always 0\ndone:\nend'}] * 3)
         q2 = jobqueue.Queue(jobqueue.Store(os.path.join(tmp, 'q2')), provider=prov2)
         j2, _ = q2.enqueue({'desc': 'scripted hallucinated', 'links': LINKS,
                             'origin': {'x': 1, 'y': 1}})
@@ -958,7 +968,7 @@ def test_provider():
 
         # 5. self-repair: the second prompt carries the findings of the first attempt
         prov3 = MP.ScriptedProvider([{'code': 'jump 99 always x 0\nend'},
-                                     {'code': 'set n 0\nprint n\nend'}])
+                                     {'code': 'set n 0\nprint n\njump done always 0\ndone:\nend'}])
         q3 = jobqueue.Queue(jobqueue.Store(os.path.join(tmp, 'q3')), provider=prov3)
         j3, _ = q3.enqueue({'desc': 'scripted repair', 'links': LINKS})
         q3.drain()
@@ -971,7 +981,7 @@ def test_provider():
 
         # 6. v0.24.0（m06693）：asking for an unwired link is NOT a refusal any more --
         #    the player wiring it is the normal way out, so the job is accepted with a WARN.
-        prov4 = MP.ScriptedProvider([{'code': 'set n 0',
+        prov4 = MP.ScriptedProvider([{'code': 'set n 0\njump done always 0\ndone:\nend',
                                      'needs_links': ['container9']}])
         q4 = jobqueue.Queue(jobqueue.Store(os.path.join(tmp, 'q4')), provider=prov4)
         j4, _ = q4.enqueue({'desc': 'scripted needs', 'links': LINKS})
@@ -1044,10 +1054,10 @@ def test_provider():
         # 8. a replay file round-trips through load_script
         path = os.path.join(tmp, 'replay.json')
         with open(path, 'w', encoding='utf-8') as fh:
-            json.dump({'replies': [{'code': 'set n 0\nend'}]}, fh)
+            json.dump({'replies': [{'code': 'set n 0\njump done always 0\ndone:\nend'}]}, fh)
         prov5 = MP.load_script(path)
         out5 = prov5({'desc': 'replay', 'links': []})
-        need(out5.get('code') == 'set n 0\nend', 'a replay file did not load: %r' % (out5,))
+        need(out5.get('code') == 'set n 0\njump done always 0\ndone:\nend', 'a replay file did not load: %r' % (out5,))
         checks += 1
 
         # 9. the CLI can drain a queue from a replay file -- the whole seam end to end
@@ -1101,7 +1111,7 @@ def test_provider():
 
         # 12. v0.12.4: whatever the model was thinking rides along with the reply
         #     and is kept on the job, so the panel can show why it wrote that
-        prov6 = MP.ScriptedProvider([{'code': 'set n 0\nend',
+        prov6 = MP.ScriptedProvider([{'code': 'set n 0\njump done always 0\ndone:\nend',
                                       'reasoning': 'first think, then write'}])
         q7 = jobqueue.Queue(jobqueue.Store(os.path.join(tmp, 'q7')), provider=prov6)
         j7, _ = q7.enqueue({'desc': 'scripted thinking', 'links': LINKS})
@@ -1373,7 +1383,9 @@ class _StubEndpoint:
                     self.end_headers()
                     self.wfile.write(body)
                     return
-                content = json.dumps({'code': 'set n 0' + chr(10) + 'end'})
+                content = json.dumps({'code': 'set n 0' + chr(10)
+                                              + 'jump done always 0' + chr(10)
+                                              + 'done:' + chr(10) + 'end'})
                 cut = False
                 if outer.truncate > 0:
                     outer.truncate -= 1
@@ -2189,7 +2201,8 @@ def test_diag():
         # 5. three jobs on three workers overlap instead of queueing up
         def slow(job, hint=None):
             time.sleep(0.4)
-            return {'code': 'set n 0' + chr(10) + 'end'}
+            return {'code': 'set n 0' + chr(10) + 'jump done always 0'
+                            + chr(10) + 'done:' + chr(10) + 'end'}
 
         q3 = jobqueue.Queue(jobqueue.Store(os.path.join(tmp, 'q3')), provider=slow,
                             workers=3)

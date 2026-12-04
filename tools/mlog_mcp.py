@@ -26,11 +26,14 @@ import json
 import os
 import subprocess  # Compatibility patch point for existing worker supervision clients.
 import sys
+import contextlib
+import threading
 import traceback
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 _MCP_AUTHOR_CACHE = None
+_MCP_AUTHOR_LOCK = threading.Lock()
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
@@ -43,6 +46,7 @@ from mlogent.mcp import tracing as _tracing  # noqa: E402
 from mlogent.mcp import tasks as _tasks  # noqa: E402
 from mlogent.mcp import queries as _queries  # noqa: E402
 from mlogent.mcp import experiments as _experiments  # noqa: E402
+import mlog_resource_scheduler as _resource_scheduler  # noqa: E402
 
 HERE = TOOLS_ROOT
 
@@ -493,12 +497,11 @@ TOOLS = [
     },
     {
         "name": "mlog_kb",
-        "description": "Keyword search over knowledge/ (130+ articles: mechanics, "
-                       "numbers, source anchors) and optionally docs/. No embeddings, "
-                       "no index build: pure lexical BM25 over heading sections, so it "
-                       "works on a bare deployment. Use it to check a fact before you "
-                       "write mlog (what a block is called in Chinese, tick budgets, "
-                       "why a link variable reads null).",
+        "description": "Search versioned Mindustry knowledge. Exact numeric facts are "
+                       "looked up from structured data first; other questions use the "
+                       "available hybrid dense + FTS retriever, with a lexical fallback "
+                       "when the local index or embedding runtime is unavailable. Results "
+                       "include source paths, versions and evidence metadata when available.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -506,7 +509,11 @@ TOOLS = [
                 "k": {"type": "integer", "description": "hits, default 6"},
                 "kind": {"type": "string", "enum": ["knowledge", "all"],
                          "description": "knowledge = articles only (default); "
-                                        "all = also docs/ (evidence and entry docs)"},
+                                        "all = also reviewed technical docs"},
+                "version": {"type": "string", "description": "optional Mindustry version filter, e.g. v160.7"},
+                "domain": {"type": "string", "description": "optional knowledge domain filter"},
+                "status": {"type": "string", "description": "optional document status filter"},
+                "rerank": {"type": "boolean", "description": "optional Cross Encoder rerank (requires the cached model)"},
             },
             "required": ["query"],
         },
@@ -533,17 +540,38 @@ _ARTIFACTS: dict[str, str] = {}
 _ARTIFACT_ORDER: list[str] = []
 _ARTIFACT_MAX = 32
 _ARTIFACT_LOCK = threading.Lock()
+_ARTIFACT_REF_LOCKS = {}
+
+
+@contextlib.contextmanager
+def _artifact_ref_lock(ref):
+    """Serialize operations for one artifact while keeping other ids independent."""
+    with _ARTIFACT_LOCK:
+        entry = _ARTIFACT_REF_LOCKS.get(ref)
+        if entry is None:
+            entry = [threading.Lock(), 0]
+            _ARTIFACT_REF_LOCKS[ref] = entry
+        entry[1] += 1
+    try:
+        with entry[0]:
+            yield
+    finally:
+        with _ARTIFACT_LOCK:
+            entry[1] -= 1
+            if entry[1] == 0 and _ARTIFACT_REF_LOCKS.get(ref) is entry:
+                del _ARTIFACT_REF_LOCKS[ref]
 
 
 def _stash(text: str) -> dict:
     """Store *text* and return the reference record that goes in its place."""
-    ref = "a" + hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()[:12]
-    with _ARTIFACT_LOCK:
-        if ref not in _ARTIFACTS:
-            _ARTIFACTS[ref] = text
-            _ARTIFACT_ORDER.append(ref)
-            while len(_ARTIFACT_ORDER) > _ARTIFACT_MAX:
-                _ARTIFACTS.pop(_ARTIFACT_ORDER.pop(0), None)
+    ref = "a" + hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
+    with _artifact_ref_lock(ref):
+        with _ARTIFACT_LOCK:
+            if ref not in _ARTIFACTS:
+                _ARTIFACTS[ref] = text
+                _ARTIFACT_ORDER.append(ref)
+                while len(_ARTIFACT_ORDER) > _ARTIFACT_MAX:
+                    _ARTIFACTS.pop(_ARTIFACT_ORDER.pop(0), None)
     return {"artifact_ref": ref, "bytes": len(text),
             "preview": text[:200].replace("\n", " ")[:200],
             "how": "call mlog_fetch with this ref"}
@@ -646,12 +674,14 @@ def _workspace_input_path(value: str, suffixes: tuple[str, ...]) -> Path:
 
 
 def _cached_author():
-    return _MCP_AUTHOR_CACHE
+    with _MCP_AUTHOR_LOCK:
+        return _MCP_AUTHOR_CACHE
 
 
 def _cache_author(author):
     global _MCP_AUTHOR_CACHE
-    _MCP_AUTHOR_CACHE = author
+    with _MCP_AUTHOR_LOCK:
+        _MCP_AUTHOR_CACHE = author
 
 
 def _blueprint_context():
@@ -694,6 +724,7 @@ def _bounded_sim_worker(command: list[str]) -> str:
     return _simulation.bounded_worker(
         command, workspace_root=WORKSPACE_ROOT, timeout=_MCP_SIM_TIMEOUT,
         result_limit=_MCP_SIM_RESULT_LIMIT,
+        cancellation_token=_resource_scheduler.current_cancellation_token(),
     )
 
 
@@ -771,8 +802,9 @@ def tool_explore(args):
 
 
 def _lookup_artifact(ref):
-    with _ARTIFACT_LOCK:
-        return _ARTIFACTS.get(ref)
+    with _artifact_ref_lock(ref):
+        with _ARTIFACT_LOCK:
+            return _ARTIFACTS.get(ref)
 
 
 def tool_fetch(args):

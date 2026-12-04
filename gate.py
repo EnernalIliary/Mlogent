@@ -181,6 +181,12 @@ def build_steps(full: bool, only: str | None) -> list[tuple[str, list[str] | Non
         # stage that failed; the record is written before it is reported, and a
         # changed source demotes old progress.  Plain files, so it runs everywhere.
         ("taskstate", ["tests/taskstate/run_taskstate_tests.py"], ""),
+        # Workflow DB CAS and explicit JSON snapshot import are separate from
+        # the legacy file contract above; all state is isolated per test.
+        ("taskstate-db", ["tests/taskstate/run_taskstate_db_tests.py"], ""),
+        # Workflow DB bootstrap, migration checksums, WAL/foreign-key policy,
+        # backup/restore and path health all run against temporary databases.
+        ("workflowdb", ["tests/workflowdb/run_workflow_db_tests.py"], ""),
         # The result cache (tools/cache.py) is opt-in and must stay invisible
         # unless MLOG_CACHE=1; a stale hit would be indistinguishable from a
         # wrong answer, so the key/eviction rules get their own step.
@@ -313,6 +319,7 @@ def build_steps(full: bool, only: str | None) -> list[tuple[str, list[str] | Non
         # codes, the 202-with-no-body notification rule, and the refusal to bind
         # publicly without a token.  No JVM, no fixed port.
         ("mcphttp", ["tests/mcphttp/run_mcp_http_tests.py"], ""),
+        ("resourcescheduler", ["tests/resources/run_resource_scheduler_tests.py"], ""),
         ("worldwork", ["tests/mcphttp/test_world_work.py"], ""),
         ("worldsleep", ["tests/mcphttp/test_world_sleep.py"], ""),
         ("worldguide", ["tests/world/run_mcp_guide_tests.py"], ""),

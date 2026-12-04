@@ -176,9 +176,19 @@ def test_cli() -> None:
 
 
 def main() -> int:
-    for name, fn in sorted(globals().items()):
-        if name.startswith("test_") and callable(fn):
-            fn()
+    old_resource_db = os.environ.get("MLOG_RESOURCE_DB")
+    scheduler_tmp = tempfile.TemporaryDirectory(prefix="mlog-ts-scheduler-")
+    os.environ["MLOG_RESOURCE_DB"] = os.path.join(scheduler_tmp.name, "scheduler.sqlite3")
+    try:
+        for name, fn in sorted(globals().items()):
+            if name.startswith("test_") and callable(fn):
+                fn()
+    finally:
+        if old_resource_db is None:
+            os.environ.pop("MLOG_RESOURCE_DB", None)
+        else:
+            os.environ["MLOG_RESOURCE_DB"] = old_resource_db
+        scheduler_tmp.cleanup()
     if FAILS:
         print("------------------------------------------------")
         print("%d failure(s):" % len(FAILS))

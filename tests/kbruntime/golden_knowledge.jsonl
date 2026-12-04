@@ -1,0 +1,26 @@
+{"id":"KGR-001","query":"处理器每 tick 的指令预算和 accumulator 是怎么工作的？","version":"v160.7","gold_paths":["knowledge/01-execution/E01-执行模型与预算.md"]}
+{"id":"KGR-002","query":"end 之后的语句还会运行吗，下一 tick 会怎样？","version":"v160.7","gold_paths":["knowledge/01-execution/E02-指令语义陷阱.md"]}
+{"id":"KGR-003","query":"@this、@links 和普通变量的读写边界是什么？","version":"v160.7","gold_paths":["knowledge/01-execution/E03-变量与内存边界.md"]}
+{"id":"KGR-004","query":"wait 对 tick 和真实秒数的精度怎样换算？","version":"v160.7","gold_paths":["knowledge/01-execution/E04-时间与wait精度.md"]}
+{"id":"KGR-005","query":"处理器存档加载后 getlink 链接名为什么会重新计算？","version":"v160.7","gold_paths":["knowledge/01-execution/E05-链接与@常量.md"]}
+{"id":"KGR-006","query":"v159 源码与 v160.7 实测有哪些逻辑差异？","version":"v160.7","gold_paths":["knowledge/01-execution/E06-跨版本差异.md"]}
+{"id":"KGR-007","query":"多格建筑的 anchor tile 和 footprint 如何定位？","version":"v160.7","gold_paths":["knowledge/02-world/W01-blocks-multiblock-anchor.md"]}
+{"id":"KGR-008","query":"配方建筑每次 craft 消耗物品和液体的计量口径是什么？","version":"v160.7","gold_paths":["knowledge/02-world/W02-crafting-recipes.md"]}
+{"id":"KGR-009","query":"power usage 和 power production 的每 tick 与每秒单位如何转换？","version":"v160.7","gold_paths":["knowledge/02-world/W03-power.md"]}
+{"id":"KGR-010","query":"液体管道压力、容量和流量怎样影响物流？","version":"v160.7","gold_paths":["knowledge/02-world/W04-liquids.md"]}
+{"id":"KGR-011","query":"Mindustry 热量 heat transfer 和 warmup 机制是什么？","version":"v160.7","gold_paths":["knowledge/02-world/W05-heat.md"]}
+{"id":"KGR-012","query":"传送带 conveyor 的 throughput 与物品每秒怎么计算？","version":"v160.7","gold_paths":["knowledge/02-world/W06-logistics.md"]}
+{"id":"KGR-013","query":"钻头 drill tier hardness 和效率如何判断？","version":"v160.7","gold_paths":["knowledge/02-world/W07-drills-resources.md"]}
+{"id":"KGR-014","query":"payload 搬运、装载和卸载有哪些限制？","version":"v160.7","gold_paths":["knowledge/02-world/W08-payloads.md"]}
+{"id":"KGR-015","query":"@mapw、地形和 ore 查找依赖什么 world state？","version":"v160.7","gold_paths":["knowledge/02-world/W09-terrain.md"]}
+{"id":"KGR-016","query":"core storage、库存容量和物品存储如何工作？","version":"v160.7","gold_paths":["knowledge/02-world/W10-storage.md"]}
+{"id":"KGR-017","query":"方块 building 的 health、efficiency、progress 等状态读取注意事项？","version":"v160.7","gold_paths":["knowledge/02-world/W11-block-state.md"]}
+{"id":"KGR-018","query":"世界处理器修改规则或地图时需要哪些权限？","version":"v160.7","gold_paths":["knowledge/02-world/W12-sandbox-editor.md"]}
+{"id":"KGR-019","query":"duo 中文名是什么，方块英文 ID 如何查？","version":"v160.7","gold_paths":["knowledge/GLOSSARY.md","knowledge/02-world/W15-name-blocks-combat.md"]}
+{"id":"KGR-020","query":"炮塔射程、reload 和子弹实际伤害如何区分？","version":"v160.7","gold_paths":["knowledge/03-combat/C02-turrets.md","knowledge/03-combat/C03-bullets.md"]}
+{"id":"KGR-021","query":"伤害经过护甲和减伤后怎么算？","version":"v160.7","gold_paths":["knowledge/03-combat/C05-armor.md","knowledge/03-combat/C01-damage-pipeline.md"]}
+{"id":"KGR-022","query":"单位 ucontrol 的 AI 与命令控制有哪些差异？","version":"v160.7","gold_paths":["knowledge/04-units/U03-ai.md"]}
+{"id":"KGR-023","query":"unit movement speed 和 boost 的单位与更新方式？","version":"v160.7","gold_paths":["knowledge/04-units/U01-movement.md"]}
+{"id":"KGR-024","query":"如何按 v160.7 查 sector waves 的 spawn group 和波次？","version":"v160.7","gold_paths":["knowledge/05-campaign/CAMP.WAVES.001.md"]}
+{"id":"KGR-025","query":"Mindustry 是否有名为 quantum-compressor-9000 的原版方块？","version":"v160.7","gold_paths":[]}
+{"id":"KGR-026","query":"原版 duo 的空间射程是多少世界单位？","version":"v160.7","gold_paths":["knowledge/00-data/turrets.json"],"structured_fact":true}

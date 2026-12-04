@@ -779,8 +779,9 @@ jar/JRE 走 `MINDCODE_JAR` / `MINDCODE_JAVA`；默认落点 `out/_mindcode/`（g
 ## 任务进度（`taskstate.py`）
 
 一条流水线跑三遍最容易亏在哪儿：第一遍编译、静态、仿真都过了，改一行又从头来，
-而且第二遍失败时没人记得第一遍过了什么。`taskstate.py` 把进度落成**一个 JSON 文件**
-（默认 `out/tasks/`，`$MLOG_TASK_DIR` 可改）：
+而且第二遍失败时没人记得第一遍过了什么。`taskstate.py` 保留原 Task API，迁移前继续读写
+JSON（默认 `out/tasks/`，`$MLOG_TASK_DIR` 可改）；显式导入后则通过 Workflow DB revision CAS
+保存 Task 与事件：
 
 ```bash
 python tools/taskstate.py list                     # 有哪些任务、各自到哪一步
@@ -788,6 +789,19 @@ python tools/taskstate.py show   ts-1a2b3c4d5e     # 完整记录（含 history�
 python tools/taskstate.py resume ts-1a2b3c4d5e --source prog.mlog
 python tools/taskstate.py clear  ts-1a2b3c4d5e
 ```
+
+从 JSON 切换到 Workflow DB 时，先停止所有 Task State 写入进程，并确保进程共用同一
+`MLOG_WORKFLOW_DB`。执行：
+
+```bash
+python tools/taskstate.py migrate-json
+```
+
+迁移会把原 JSON 目录复制到旁边的时间戳快照目录，写入文件摘要清单，再用单个 DB 事务
+导入 Task 和 `legacy_import` 事件。原 JSON 与快照都不会被工具改写或删除；导入成功后，
+默认调用自动使用 Workflow DB，`clear` 只归档 Task 并保留事件。导入失败会回滚数据库事务，
+保留原目录和已验证快照。若配置了旧 JSON 目录但尚未导入，强制启用 SQLite 会 fail closed。
+迁移完成后不要把 `MLOG_TASK_BACKEND` 设回 `json`，程序会拒绝写入已导入的旧目录。
 
 实施记录 §5 要求的六个字段是记录的主干：`task_id`、`source_version`（源码的 12 位内容哈希）、
 `completed_stages`、`failed_stages`、`current_hypothesis`、`next_step`。三条语义值得记住：
@@ -798,9 +812,10 @@ python tools/taskstate.py clear  ts-1a2b3c4d5e
   "下一步该跑什么"。
 - **先落盘再上报**。`record()` 在信封返回之前写文件，所以中途崩掉也留得下"跑到哪儿"。
 
-落盘复用了 `jobqueue.Store`（tmp + `os.replace` + 争用重试），没有第二套写盘逻辑。
-接线只需在 `mlog_eval.evaluate(..., task=task)` 传记录，MCP 侧传 `task`/`task_id` 给
-`mlog_validate` 即可，`mlog_task` 负责读、续跑与记笔记。
+JSON 兼容阶段复用 `jobqueue.Store`（tmp + `os.replace` + 争用重试）。Workflow DB 阶段每个
+更新都比较 revision，并在同一事务写入 append-only `task_events`；`source_version` 保持
+12 位兼容值，同时持久化完整 `source_sha256`。`resume()` 返回字段协议不变。接线继续由
+`mlog_eval.evaluate(..., task=task)` 和 MCP `mlog_validate` / `mlog_task` 使用同一 facade。
 
 ## 证据指针（`claims.py`）
 

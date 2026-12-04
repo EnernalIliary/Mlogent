@@ -1,0 +1,206 @@
+{
+  "dataset_version": "knowledge-quality-b2-v1.0.0",
+  "parent_dataset_version": "pilot-0.5.0",
+  "sample_count": 274,
+  "source_revision": "50fafb40beecf8caff48fe90d84fb8b8b57dd058",
+  "source_worktree_dirty": false,
+  "knowledge_snapshot": {
+    "scope": "knowledge",
+    "input_count": 130,
+    "corpus_sha256": "6319a0a6bb8a73068c811074a972de7d37cb3182b7b4fa70a1b715b5aeb41e99"
+  },
+  "input_files": {
+    "tests/kbruntime/knowledge_quality_review_ledger.jsonl": {
+      "rows": 300,
+      "sha256": "2cf947a8b2a15dcbb39faaf3969a2ec33004e49faad8fe38ce9569cec304bdf5"
+    },
+    "tests/kbruntime/knowledge_quality_candidate_pool.jsonl": {
+      "rows": 300,
+      "sha256": "64885848c839c647c284e9bb5f522b52a647f8acfce9097cf5e383c34ae0de03"
+    },
+    "tests/kbruntime/knowledge_quality_ambiguity_challenge_v1.jsonl": {
+      "rows": 15,
+      "sha256": "c3633838ea0e2f8f0c406ee08ecce07dcb6d2d3f081809c6d2e8982e35fa391e"
+    },
+    "tests/kbruntime/knowledge_quality_manifest.json": {
+      "sha256": "28858485ed8138adefa98a397767ce38e89e8a5c6619c2357590ddc26521d072"
+    },
+    "tests/kbruntime/knowledge_quality_snapshot_migration.json": {
+      "sha256": "1951250d795f65a98c3c0977bbe36f0a23bd1bc54421508ac22c3ab9b1ee32db"
+    }
+  },
+  "review_governance": {
+    "method": "single_reviewer_evidence_adjudication",
+    "reviewer_count": 1,
+    "reviewer_id": "reviewer-01",
+    "timestamp_status": "recorded_for_B2_impact_review",
+    "historical_B1_timestamps_rewritten": false
+  },
+  "raw_b1_split_label_counts": {
+    "calibration": {
+      "answerable": 81,
+      "unsupported": 31,
+      "ambiguous": 20
+    },
+    "validation": {
+      "answerable": 100,
+      "unsupported": 22,
+      "ambiguous": 20
+    }
+  },
+  "b2_evaluation_roles": {
+    "calibration": {
+      "ambiguous": 20,
+      "answerable": 80,
+      "unsupported": 31
+    },
+    "validation": {
+      "ambiguous": 20,
+      "answerable": 96,
+      "unsupported": 21
+    },
+    "corpus_change_holdout": {
+      "ambiguous": 0,
+      "answerable": 5,
+      "unsupported": 0
+    }
+  },
+  "loaded_role_counts": {
+    "validation": 137,
+    "calibration": 132,
+    "corpus_change_holdout": 5
+  },
+  "metric_eligible_count": 268,
+  "holdout_ids": [
+    "BENCH.0015",
+    "BENCH.0023",
+    "BENCH.0026",
+    "BENCH.0049",
+    "BENCH.0050"
+  ],
+  "exact_duplicate_exclusions": [
+    {
+      "excluded_id": "BENCH.0255",
+      "canonical_id": "BENCH.0210",
+      "role": "calibration",
+      "fact_group_id": "FACT-CONDUIT-LIQUID-CAPACITY"
+    }
+  ],
+  "fact_group_overrides": {
+    "BENCH.0015": "B2-FACT-COUNTER-WRITABILITY",
+    "BENCH.0023": "B2-FACT-COUNTER-WRITABILITY",
+    "BENCH.0026": "B2-FACT-COUNTER-WRITABILITY",
+    "BENCH.0050": "B2-FACT-COUNTER-WRITABILITY",
+    "BENCH.0049": "B2-FACT-PROCESSOR-COORDINATES"
+  },
+  "b2_label_overrides": {
+    "BENCH.0049": "answerable"
+  },
+  "b2_evidence_overrides": {
+    "BENCH.0026": {
+      "path": "knowledge/06-mlog/M02-变量与作用域.md",
+      "range": "93",
+      "version": "v159.3_src"
+    },
+    "BENCH.0049": {
+      "path": "knowledge/06-mlog/M02-变量与作用域.md",
+      "range": "65",
+      "version": "v159.3_src"
+    },
+    "BENCH.0050": {
+      "path": "knowledge/06-mlog/M02-变量与作用域.md",
+      "range": "65-71",
+      "version": "v159.3_src"
+    }
+  },
+  "b2_rechecked_evidence": {
+    "BENCH.0026": {
+      "b1_label": "answerable",
+      "b2_label": "answerable",
+      "note": "Read-only built-in count corrected from 34 to 33; the answerability class is unchanged."
+    },
+    "BENCH.0049": {
+      "b1_label": "unsupported",
+      "b2_label": "answerable",
+      "evidence": "knowledge/06-mlog/M02-变量与作用域.md:65",
+      "note": "The corrected B2 corpus directly states that @thisx/@thisy are processor-center tile coordinates."
+    },
+    "BENCH.0050": {
+      "b1_label": "answerable",
+      "b2_label": "answerable",
+      "note": "The @counter writable-variable statement is now internally consistent with the corrected read-only list."
+    }
+  },
+  "changed_corpus_inputs_vs_b1_formal": [
+    {
+      "path": "knowledge/06-mlog/M02-变量与作用域.md",
+      "old_sha256": "506d0459b1a1cc336c2ad9b356e093595362f73ad3780e9c30eab65c88601007",
+      "new_sha256": "ffdaf64199294838eca7b1b8b42bf2485f1766e56db6c95750acc06081f950aa"
+    },
+    {
+      "path": "knowledge/06-mlog/M05-绘制与文本.md",
+      "old_sha256": "eeda887b64195635bf62c430098109ecef477fefe14feef038bc06c09c427edd",
+      "new_sha256": "f56d7be1d4d2f7f441b3faa8c45abb89946e0147ee32be3810c85ac3002a183b"
+    },
+    {
+      "path": "knowledge/06-mlog/M08-性能与限制.md",
+      "old_sha256": "9e863f03c96255f104d89da4776d86595a3546f2d9ec694fb0d905ffa45fec4b",
+      "new_sha256": "5f6858aead6e6f687cbf0de46197a87adfab1b44b7d38592db9107c5d84cd737"
+    }
+  ],
+  "minimum_split_size": 100,
+  "minimum_per_class": 20,
+  "maximum_single_class_share": 0.8,
+  "dedup_and_leakage_audit": {
+    "reviewed_candidate_count": 300,
+    "single_reviewer_disposition_counts": {
+      "cross_split_overlap_excluded": 4,
+      "duplicate_or_topic_overlap": 28,
+      "fresh_evidence_adjudication_after_missing_history": 1,
+      "invalid_question": 9,
+      "knowledge_answerability_adjudicated": 258
+    },
+    "semantic_overlap_exclusions_source": "frozen B1 single-reviewer disposition ledger",
+    "b1_cross_split_semantic_review": {
+      "candidate_pairs_compared": 16758,
+      "high_similarity_pairs_manually_reviewed": 92,
+      "text_similarity_screen_threshold": 0.44,
+      "additional_cross_split_overlaps_found_after_review": 0,
+      "audit_source": "docs/Phase2.3-B-B1人工审核登记与裁决状态.md"
+    },
+    "b2_exact_normalized_duplicate_exclusions": 1,
+    "b2_exact_normalized_duplicate_ids": [
+      {
+        "excluded_id": "BENCH.0255",
+        "canonical_id": "BENCH.0210",
+        "role": "calibration",
+        "fact_group_id": "FACT-CONDUIT-LIQUID-CAPACITY"
+      }
+    ],
+    "fact_group_count": 111,
+    "fact_group_role_leak_count": 0,
+    "fact_group_role_leak_gate": true
+  },
+  "historical_timestamp_audit": {
+    "ledger_row_count": 300,
+    "rows_with_preserved_historical_unknown_time": 41,
+    "scored_rows_with_preserved_historical_unknown_time": 30,
+    "unknown_legacy_timestamps_remain_null": true,
+    "historical_b1_timestamps_rewritten": false,
+    "current_b2_impact_review_timestamp_status": "recorded separately in report generated_at"
+  },
+  "freeze_gates": {
+    "274_formal_scores_loaded": true,
+    "all_B1_and_challenge_split_counts_match": true,
+    "all_fact_groups_are_isolated_by_role": true,
+    "exact_query_deduplication": true,
+    "calibration_class_and_size_gates": true,
+    "validation_class_and_size_gates_after_holdout": true,
+    "single_reviewer_history_preserved": true,
+    "one_clean_corpus_snapshot": true,
+    "all_300_B1_ledger_rows_have_explicit_dispositions": true,
+    "legacy_unknown_review_timestamps_preserved": true
+  },
+  "manifest_frozen": true,
+  "threshold_calibration_permitted": true
+}

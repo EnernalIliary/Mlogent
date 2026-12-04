@@ -8,6 +8,8 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
+import tempfile
 import threading
 import time
 
@@ -24,7 +26,10 @@ DEFAULT_PROFILES = {
 }
 
 _LOCK = threading.Lock()
+_PASSWORD_LOCK = threading.RLock()
 _BUCKETS = {}
+PASSWORD_SCHEME = "pbkdf2_sha256"
+PASSWORD_ITERATIONS = 600_000
 
 WORK_TOOLS = frozenset({"mlog_gen", "mlog_inject", "mlog_sim", "mlog_signature_submit"})
 READER_FIELDS = {
@@ -147,8 +152,64 @@ def static_profile():
     return _table()[2]
 
 
-def _sha(password):
-    return hashlib.sha256(password.encode("utf-8")).hexdigest()
+def _password_digest(password: str, *, salt: bytes | None = None,
+                     iterations: int = PASSWORD_ITERATIONS) -> str:
+    salt = salt or secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    return "$".join((PASSWORD_SCHEME, "v=1", str(iterations),
+                     salt.hex(), digest.hex()))
+
+
+def _verify_password(password: str, stored: str) -> bool:
+    try:
+        scheme, version, rounds, salt_hex, digest_hex = stored.split("$", 4)
+        if scheme != PASSWORD_SCHEME or version != "v=1":
+            return False
+        iterations = int(rounds)
+        if not 100_000 <= iterations <= 2_000_000:
+            return False
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"),
+                                     bytes.fromhex(salt_hex), iterations)
+        return hmac.compare_digest(actual.hex(), digest_hex)
+    except (ValueError, TypeError):
+        return False
+
+
+def _save_migrated_password(name: str, password: str) -> None:
+    """Upgrade a legacy digest atomically after successful authentication."""
+    path = USERS_FILE
+    with _PASSWORD_LOCK:
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            users = data.get("users") if isinstance(data, dict) else None
+            if not isinstance(users, list):
+                return
+            updated = False
+            for user in users:
+                if (isinstance(user, dict) and (user.get("name") or "user") == name
+                        and hmac.compare_digest(str(user.get("password_sha256") or ""),
+                                                hashlib.sha256(password.encode("utf-8")).hexdigest())):
+                    user["password_hash"] = _password_digest(password)
+                    user.pop("password_sha256", None)
+                    updated = True
+                    break
+            if not updated:
+                return
+            directory = os.path.dirname(os.path.abspath(path))
+            fd, temporary = tempfile.mkstemp(prefix=".users-", suffix=".tmp", dir=directory)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+                    json.dump(data, fh, ensure_ascii=False, indent=2)
+                    fh.write("\n")
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.replace(temporary, path)
+            finally:
+                if os.path.exists(temporary):
+                    os.unlink(temporary)
+        except (OSError, ValueError):
+            return
 
 
 def match_password(password):
@@ -156,12 +217,16 @@ def match_password(password):
     if not password:
         return None
     _, users, _ = _table()
-    digest = _sha(password)
     for user in users:
-        stored = str(user.get("password_sha256") or "")
-        if stored and hmac.compare_digest(stored, digest):
-            return {"name": user.get("name") or "user",
-                    "profile": user.get("profile") or "reader"}
+        name = user.get("name") or "user"
+        stored = str(user.get("password_hash") or "")
+        if stored and _verify_password(password, stored):
+            return {"name": name, "profile": user.get("profile") or "reader"}
+        legacy = str(user.get("password_sha256") or "")
+        digest = hashlib.sha256(password.encode("utf-8")).hexdigest()
+        if legacy and hmac.compare_digest(legacy, digest):
+            _save_migrated_password(name, password)
+            return {"name": name, "profile": user.get("profile") or "reader"}
     fallback = os.environ.get("MLOG_OAUTH_PASSWORD") or ""
     if fallback and hmac.compare_digest(fallback, password):
         return {"name": "owner", "profile": "runner"}

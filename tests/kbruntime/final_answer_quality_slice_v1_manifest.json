@@ -1,0 +1,56 @@
+{
+  "schema": "final-answer-quality-slice-manifest/v1",
+  "slice_schema": "final-answer-quality-slice/v1",
+  "slice_version": "final-answer-quality-slice-v1.0.0",
+  "dataset_version": "knowledge-quality-b2-v1.0.0",
+  "parent_b2_corpus_sha256": "6319a0a6bb8a73068c811074a972de7d37cb3182b7b4fa70a1b715b5aeb41e99",
+  "selection_policy": "Calibration only; among metric-eligible rows, choose the first five IDs per answerability class after sorting, skipping any fact group already selected.",
+  "sample_count": 15,
+  "class_counts": {
+    "answerable": 5,
+    "unsupported": 5,
+    "ambiguous": 5
+  },
+  "fact_group_count": 15,
+  "integrity_contract": {
+    "sample_count": 15,
+    "class_counts": {
+      "answerable": 5,
+      "unsupported": 5,
+      "ambiguous": 5
+    },
+    "sample_ids_unique": true,
+    "fact_groups_unique": true,
+    "source_split": "calibration",
+    "evaluation_role": "development_slice"
+  },
+  "sample_ids_sha256": "ffeac694fae1a89b2499e9aa31e86dda53d3d249018d4b0d4c68c1439fa07c72",
+  "fact_group_ids_sha256": "74b8cf775c57259fed22cd98b400167037132347ffe96be12b70792837a7d53c",
+  "validation_rows_used": 0,
+  "validation_fact_groups_used": 0,
+  "labels_changed": false,
+  "candidate_answers_copied": false,
+  "role": "development_only_not_an_independent_holdout",
+  "single_reviewer_policy": "one reviewer; model judges may only be auxiliary",
+  "source_files": {
+    "tests/kbruntime/knowledge_quality_review_ledger.jsonl": {
+      "sha256": "2cf947a8b2a15dcbb39faaf3969a2ec33004e49faad8fe38ce9569cec304bdf5"
+    },
+    "tests/kbruntime/knowledge_quality_candidate_pool.jsonl": {
+      "sha256": "64885848c839c647c284e9bb5f522b52a647f8acfce9097cf5e383c34ae0de03"
+    },
+    "tests/kbruntime/knowledge_quality_ambiguity_challenge_v1.jsonl": {
+      "sha256": "c3633838ea0e2f8f0c406ee08ecce07dcb6d2d3f081809c6d2e8982e35fa391e"
+    },
+    "tests/kbruntime/knowledge_quality_manifest.json": {
+      "sha256": "28858485ed8138adefa98a397767ce38e89e8a5c6619c2357590ddc26521d072"
+    },
+    "tests/kbruntime/knowledge_quality_snapshot_migration.json": {
+      "sha256": "1951250d795f65a98c3c0977bbe36f0a23bd1bc54421508ac22c3ab9b1ee32db"
+    },
+    "tests/kbruntime/knowledge_quality_b2_manifest.json": {
+      "sha256": "9891fd3da8e821ab30ae812b0599ee6696db9888c7b9d7823c229fa4df3a99eb"
+    }
+  },
+  "slice_sha256": "4c3557cef88d1c97999fa4f3a77db674d019e4827bf682a0786ad4ecb90e3d1e"
+}
