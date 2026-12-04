@@ -40,13 +40,14 @@ jobs:
       - name: Knowledge schema
         run: python knowledge/tools/check_kb.py --root knowledge --all
 
-      - name: Knowledge Quality and final-answer regressions (32 tests)
-        run: >-
-          python -m unittest
-          tests.kbruntime.test_final_answer_quality_eval
-          tests.kbruntime.test_knowledge_quality_b2
-          tests.kbruntime.test_knowledge_quality_gates
-          -v
+      - name: Final-answer integrity regressions (16 tests)
+        run: python tests/kbruntime/test_final_answer_quality_eval.py
+
+      - name: B2 dataset regressions (10 tests)
+        run: python tests/kbruntime/test_knowledge_quality_b2.py
+
+      - name: Knowledge Quality gate regressions (6 tests)
+        run: python tests/kbruntime/test_knowledge_quality_gates.py
 
       - name: Knowledge Runtime regressions (24 tests)
         run: python tests/kbruntime/run_kb_runtime_tests.py
