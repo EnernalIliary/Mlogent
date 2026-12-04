@@ -41,7 +41,7 @@ Remote remains **unverified for Mlogent** until endpoint acceptance, OAuth disco
 
 ## Playground source blocker
 
-The existing website is <https://mcp.iliary.life/>. Local inspection identified its deployed static-site directory, but that directory is not a Git checkout and does not establish the authoritative source repository. The local workspace and checked `IliaryLS/Mlogent` and `IliaryLS/Mlogent-Ops` repositories did not contain the general landing-page frontend source.
+The existing website is <https://mcp.iliary.life/>. Local inspection identified its deployed static-site directory, but that directory is not a Git checkout and does not establish the authoritative source repository. The Mlogent project source repository is confirmed as <https://github.com/IliaryLS/Mlogent>. What remains unconfirmed is only whether the deployed general landing-page assets under `/www/wwwroot/mlogent-site` are generated from a particular path/build target in that repository or maintained separately. The local workspace and checked `IliaryLS/Mlogent` and `IliaryLS/Mlogent-Ops` repositories did not reveal an authoritative general landing-page frontend path.
 
 The Mlogent checkout has OAuth/MCP backend code (`tools/mlog_oauth.py`, `tools/mlog_mcp_http_profiles.py`) and two MCP Apps under `tools/mlogent/mcp/ui/` (`dashboard.html`, `signature.html`, `style.css`, and `app.js`). `apps.py` registers them as `ui://` resources, and `app.js` talks to the MCP client host through `parent.postMessage` and `ui/initialize`. They are existing MCP Apps, not the general website page source, and cannot be passed off as a browser Playground. The OAuth consent page is generated dynamically by `tools/mlog_oauth.py`; it is not the public landing page. A generic Playground cannot be integrated safely until the authoritative page source path is identified. No second website or duplicate MCP App is created by this bundle.
 
@@ -51,7 +51,7 @@ The Mlogent checkout has OAuth/MCP backend code (`tools/mlog_oauth.py`, `tools/m
 2. Verify ModelScope's acceptance of the Mlogent endpoint and the complete per-user OAuth/MCP flow before marking Remote as integrated.
 3. Keep Hosted marked BLOCKED unless a documented, tested per-user identity delegation contract preserves Mlogent ACL and quota enforcement.
 4. Build and run an Mlogent STDIO package only if that distribution path is still desired; platform support alone is not service validation.
-5. Locate the authoritative general website source repository before implementing Playground. Do not use MCP Apps or the OAuth consent page as substitutes.
+5. Locate the general landing-page source path/build target within the confirmed Mlogent project repository (or establish whether it is maintained separately) before implementing Playground. Do not use MCP Apps or the OAuth consent page as substitutes.
 6. Do not publish publicly, create a paid Hosted instance, or change production services without separate explicit authorization.
 
 ## Connection notes
