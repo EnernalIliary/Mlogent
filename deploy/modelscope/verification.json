@@ -68,12 +68,13 @@
       "tools/mlogent/mcp/ui/style.css",
       "tools/mlogent/mcp/ui/app.js"
     ],
-    "source_summary": "The deployed static-site directory was identified during local inspection, but it is not a Git checkout. The local workspace and the checked IliaryLS/Mlogent and IliaryLS/Mlogent-Ops repositories do not contain an authoritative general landing-page frontend. Mlogent's MCP Apps use parent.postMessage and ui/initialize; the OAuth consent page is generated dynamically. Neither is the general website homepage or a browser Playground.",
+    "source_summary": "The Mlogent core project source repository is confirmed as https://github.com/IliaryLS/Mlogent. What remains unconfirmed is only whether the deployed general website landing-page assets under /www/wwwroot/mlogent-site are generated from a particular path/build target in that repository, or maintained separately. The deployed directory is not a Git checkout, so it does not by itself reveal the source path. The local workspace and checked IliaryLS/Mlogent and IliaryLS/Mlogent-Ops repositories did not reveal an authoritative general landing-page frontend path. Mlogent's MCP Apps and dynamically generated OAuth consent page are separate components, not the generic landing page.",
     "related_public_ops_repository": "https://github.com/IliaryLS/Mlogent-Ops",
     "related_ops_repository_has_website_frontend": false,
     "deployment_directory_is_git_checkout": false,
-    "authoritative_source_repository": "UNCONFIRMED",
-    "live_site_access": "PUBLIC_HOME_CONFIRMED_IN_PRIOR_LOCAL_CHECK;_DEPLOYMENT_DIRECTORY_IDENTIFIED_BUT_SOURCE_REPOSITORY_UNCONFIRMED"
+    "live_site_access": "PUBLIC_HOME_CONFIRMED_IN_PRIOR_LOCAL_CHECK;_DEPLOYMENT_DIRECTORY_IDENTIFIED_BUT_SOURCE_REPOSITORY_UNCONFIRMED",
+    "landing_page_source_repository": "UNCONFIRMED",
+    "landing_page_source_path": "UNCONFIRMED"
   },
   "evidence": [
     {
@@ -94,5 +95,10 @@
     }
   ],
   "playground_status": "BLOCKED_UNTIL_GENERAL_LANDING_SITE_SOURCE_PATH_IS_AVAILABLE",
-  "safe_next_step": "Keep the Remote configuration as an unsubmitted candidate until an explicitly authorized, non-public test path is available and Local Agent can verify the complete OAuth and MCP flow. Keep Hosted blocked. Locate the authoritative general website source repository before attempting Playground integration."
+  "safe_next_step": "Keep the Remote configuration as an unsubmitted candidate until an explicitly authorized, non-public test path is available and Local Agent can verify the complete OAuth and MCP flow. Keep Hosted blocked. Locate the authoritative general website source repository before attempting Playground integration.",
+  "project_source_repository": {
+    "url": "https://github.com/IliaryLS/Mlogent",
+    "status": "CONFIRMED",
+    "scope": "Mlogent core project source"
+  }
 }
