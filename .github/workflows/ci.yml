@@ -43,18 +43,7 @@ jobs:
         run: python knowledge/tools/check_kb.py --root knowledge --all
 
       - name: MCP knowledge Search → Read C1
-        shell: pwsh
-        run: |
-          $testLog = "mcp-knowledge-access.log"
-          python tests/kbruntime/test_mcp_knowledge_access.py *> $testLog
-          $testExit = $LASTEXITCODE
-          Get-Content -Path $testLog | ForEach-Object { Write-Host $_ }
-          if ($testExit -ne 0) {
-            $details = (Get-Content -Path $testLog -Tail 80) -join " | "
-            $details = $details.Replace('%', '%25').Replace([char]13, '%0D').Replace([char]10, '%0A')
-            Write-Output "::error::C1 failure details: $details"
-          }
-          exit $testExit
+        run: python tests/kbruntime/run_mcp_knowledge_access_ci.py
 
       - name: DSH 技能文档同步
         run: python dsh-preset-mlog/sync_blueprint_docs.py --check
