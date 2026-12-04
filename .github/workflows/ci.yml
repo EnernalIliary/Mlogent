@@ -34,13 +34,16 @@ jobs:
       # 模组（MlogAuxiliary / GriefToBan）已拆为同级独立项目，本仓库不再带它们的脚本，
       # gate.py 会把依赖它们的步骤降级为 SKIP（quickcheck / rhinoparity / ui / package / gtb）。
       - name: 仓库门禁
-        run: python gate.py
+        run: python tools/run_repository_gate_ci.py
 
       - name: 完整性清单
         run: python tools/check_manifest.py
 
       - name: 知识库结构
         run: python knowledge/tools/check_kb.py --root knowledge --all
+
+      - name: MCP knowledge Search → Read C1
+        run: python tests/kbruntime/run_mcp_knowledge_access_ci.py
 
       - name: DSH 技能文档同步
         run: python dsh-preset-mlog/sync_blueprint_docs.py --check

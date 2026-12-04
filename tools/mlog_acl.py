@@ -19,10 +19,11 @@ DEFAULT_PROFILES = {
     "reader": {
         "label": "只读",
         "rpm": 30,
+        "repo_code": False,
         "tools": ["mlog_doctor", "mlog_check", "mlog_ir", "mlog_values",
                   "mlog_kb", "mlog_fidelity", "mlog_fetch"],
     },
-    "runner": {"label": "全权", "rpm": 120, "tools": ["*"]},
+    "runner": {"label": "全权", "rpm": 120, "repo_code": True, "tools": ["*"]},
 }
 
 _LOCK = threading.Lock()
@@ -58,7 +59,7 @@ def _table():
         if (not isinstance(spec, dict)
                 or not isinstance(spec.get("tools", []), list)
                 or any(not isinstance(tool, str) for tool in spec.get("tools", []))):
-            profiles[name] = {"label": name, "rpm": 30, "tools": []}
+            profiles[name] = {"label": name, "rpm": 30, "repo_code": False, "tools": []}
         else:
             try:
                 limit = int(spec.get("rpm") or 30)
@@ -68,6 +69,7 @@ def _table():
                 **spec,
                 "label": str(spec.get("label") or name),
                 "rpm": max(1, min(10_000, limit)),
+                "repo_code": spec.get("repo_code", name == "runner") is True,
                 "tools": list(spec.get("tools") or []),
             }
     users = [u for u in (data.get("users") or []) if isinstance(u, dict)]
@@ -84,6 +86,11 @@ def get(name):
 
 def quota_bucket(profile, tool=None):
     return "work" if profile == "reader" and tool in WORK_TOOLS else "default"
+
+
+def repo_code_access(profile):
+    """Whether this profile is explicitly authorized to inspect workspace Python."""
+    return get(profile).get("repo_code", profile == "runner") is True
 
 
 def rpm(name, tool=None):
@@ -107,7 +114,17 @@ def reader_sim_limits():
 
 
 def argument_refusal(profile, tool, arguments):
-    """Public work uses inline input; it cannot read files or publish world feeds."""
+    """Enforce profile-specific inputs and repository-code permissions."""
+    if tool == "mlog_kb" and not repo_code_access(profile):
+        if arguments.get("kind") == "code":
+            return "This profile is not authorized to search repository Python source."
+        if arguments.get("action", "search") == "read":
+            try:
+                from mlogent.mcp.queries import evidence_scope
+            except ImportError:
+                return "This profile cannot verify the evidence scope for repository source access."
+            if evidence_scope(arguments.get("evidence_ref")) == "repo_python_ast":
+                return "This profile is not authorized to read repository Python source."
     if profile != "reader":
         return None
     if tool == "mlog_signature_request" and "request_id" not in arguments:
@@ -130,9 +147,22 @@ def argument_refusal(profile, tool, arguments):
     return None
 
 
-def public_tool(tool):
-    """Advertise the same inline-only contract enforced by argument_refusal."""
+def public_tool(tool, profile="reader"):
+    """Advertise the argument and source-access restrictions for a profile."""
     name = tool.get("name")
+    if name == "mlog_kb" and not repo_code_access(profile):
+        schema = dict(tool["inputSchema"])
+        properties = dict(schema.get("properties") or {})
+        kind = properties.get("kind")
+        if isinstance(kind, dict) and isinstance(kind.get("enum"), list):
+            properties["kind"] = {**kind, "enum": [value for value in kind["enum"]
+                                                       if value != "code"]}
+            schema["properties"] = properties
+        return {**tool, "inputSchema": schema,
+                "description": tool["description"] +
+                               " This profile cannot search or read repository Python source."}
+    if profile != "reader":
+        return tool
     if name not in READER_FIELDS:
         return tool
     schema = dict(tool["inputSchema"])

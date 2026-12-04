@@ -169,11 +169,32 @@ def dispatch(payload, profile="runner", principal="static", apps=None):
         _nm = (payload.get("params") or {}).get("name")
         _res = (_reply or {}).get("result") or {}
         _txt = (_res.get("content") or [{}])[0]
-        _head = str(_txt.get("text", ""))[:100].replace("\n", " ")
-        sys.stderr.write("%s tools/call %s %s %.2fs %s\n" % (
-            time.strftime("%H:%M:%S"), _nm,
-            "ERROR" if _res.get("isError") else "ok",
-            time.time() - _t0, _head))
+        if _nm == "mlog_kb":
+            # The shared MCP handler logs bounded metrics. Keep transport-level
+            # byte/latency telemetry here without writing snippets or queries.
+            try:
+                _data = json.loads(str(_txt.get("text", "")))
+            except (TypeError, ValueError):
+                _data = {}
+            _metrics = {
+                "tool": "mlog_kb", "status": _data.get("status", "error"),
+                "mode": _data.get("mode", "unknown"),
+                "latency_ms": round((time.time() - _t0) * 1000, 2),
+                "hits": len(_data.get("hits") or []),
+                "response_bytes": len(json.dumps(_reply, ensure_ascii=False).encode("utf-8")),
+                "truncated": bool(_data.get("truncated", False)),
+                "error_class": (("MCPError" if _res.get("isError") else
+                                 (_data.get("error") or {}).get("code"))
+                                if (_res.get("isError") or _data.get("status") in
+                                    ("error", "stale_index", "index_error")) else None),
+            }
+            sys.stderr.write("mlog_mcp_http_metrics " + json.dumps(_metrics, separators=(",", ":")) + "\n")
+        else:
+            _head = str(_txt.get("text", ""))[:100].replace("\n", " ")
+            sys.stderr.write("%s tools/call %s %s %.2fs %s\n" % (
+                time.strftime("%H:%M:%S"), _nm,
+                "ERROR" if _res.get("isError") else "ok",
+                time.time() - _t0, _head))
     if _method == "tools/list" and isinstance(_reply, dict):
         _res = _reply.get("result")
         if isinstance(_res, dict) and isinstance(_res.get("tools"), list):
@@ -184,8 +205,8 @@ def dispatch(payload, profile="runner", principal="static", apps=None):
             _res["tools"] = ACL.filter_tools(profile, _res["tools"])
             if apps is not None:
                 _res["tools"] = apps.decorate(_res["tools"], lambda name: ACL.allows(profile, name))
+            _res["tools"] = [ACL.public_tool(tool, profile=profile) for tool in _res["tools"]]
             if profile == "reader":
-                _res["tools"] = [ACL.public_tool(tool) for tool in _res["tools"]]
                 for index, tool in enumerate(_res["tools"]):
                     if tool.get("name") == "mlog_extract":
                         schema = tool["inputSchema"]
