@@ -283,10 +283,14 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
 
     compact_total = search_bytes + read_bytes
     savings = (full_bytes - compact_total) / full_bytes * 100 if full_bytes else None
+    complete = len(rows) == len(samples)
+    status = ("FAIL" if failures or not complete else
+              "PASS" if len(samples) == 15 else "PARTIAL")
     return {
         "schema": "mlogent-remote-mcp-c2/v1",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
-        "status": "PASS" if len(rows) == len(samples) and not failures else "FAIL",
+        "status": status,
+        "expected_mode": expected_mode,
         "scope": "real remote HTTP MCP retrieval only; no answer generation",
         "server": {"name": (server.get("serverInfo") or {}).get("name"),
                    "version": (server.get("serverInfo") or {}).get("version"),
@@ -360,7 +364,7 @@ def main(argv: list[str] | None = None) -> int:
         args.output.write_text(output, encoding="utf-8")
     else:
         sys.stdout.write(output)
-    return 0 if report["status"] == "PASS" else 1
+    return 0 if report["status"] in ("PASS", "PARTIAL") else 1
 
 
 if __name__ == "__main__":
