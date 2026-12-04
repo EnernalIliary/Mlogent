@@ -1,6 +1,7 @@
 """Focused C1 contract checks for opt-in MCP knowledge Search → Read."""
 from __future__ import annotations
 
+import hashlib
 import json
 import hashlib
 import os
@@ -108,6 +109,33 @@ class McpKnowledgeAccess(unittest.TestCase):
         read = queries.knowledge({"action": "read", "evidence_ref": result["hits"][0]["evidence_ref"]})
         self.assertEqual(read["status"], "ok")
         self.assertIn("corpus_sha256", read)
+
+    def test_keyword_all_read_rejects_changed_retrieval_corpus(self):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-all-") as directory:
+            source = Path(directory) / "reference.md"
+            source.write_text("stable evidence\\n", encoding="utf-8")
+            index = {"state": "missing", "corpus_sha256": None, "source_revision": None,
+                     "schema_version": None, "chunker_version": None}
+            snapshot = {
+                "scope": "knowledge", "corpus_sha256": "a" * 64,
+                "source_revision": "b" * 40, "source_worktree_dirty": False,
+                "index": index,
+                "retrieval_corpus": {"scope": "keyword_all", "corpus_sha256": "c" * 64},
+            }
+            ref = queries._issue_reference(
+                path="docs/reference.md", scope="keyword_all", snapshot=snapshot,
+                content_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+                start=1, end=1, trusted_path=source)
+            self.assertIsNotNone(ref)
+
+            live = {**snapshot, "_allowed_paths": {}}
+            changed_retrieval = {"scope": "keyword_all", "corpus_sha256": "d" * 64}
+            with patch.object(queries, "_knowledge_snapshot", return_value=live), \\
+                    patch.object(queries, "_keyword_snapshot",
+                                 return_value=(changed_retrieval, {"docs/reference.md": source})), \\
+                    patch.object(queries, "_trusted_path", return_value=source):
+                read = queries.knowledge({"action": "read", "evidence_ref": ref})
+            self.assertEqual(read["error"]["code"], "stale_evidence")
 
     def test_structured_exact_record_uses_selector_without_invented_lines(self):
         found = queries.knowledge({"query": "duo range", "response_mode": "compact"})
