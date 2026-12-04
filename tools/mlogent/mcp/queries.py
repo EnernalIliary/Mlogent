@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from contextlib import closing
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
@@ -215,7 +216,16 @@ def _knowledge_snapshot() -> dict:
     records = []
     allowed_paths = {}
     roots = [kb.ROOT, kb.KNOWLEDGE_DIR]
-    for path, _kind in kb._corpus():
+    partial_source_snapshot = False
+    try:
+        corpus = kb._corpus()
+    except SystemExit:
+        # An extracted release can have an incomplete Unicode filename set.
+        # Keep Compact Search usable for intact files, but mark its source view
+        # partial; hit-level hashes below decide whether a reference is safe.
+        corpus = kb._corpus(allow_missing_articles=True)
+        partial_source_snapshot = True
+    for path, _kind in corpus:
         safe_path = _safe_source_path(path, roots)
         if safe_path is None:
             continue
@@ -223,7 +233,9 @@ def _knowledge_snapshot() -> dict:
         allowed_paths[rel] = safe_path
         records.append((rel, hashlib.sha256(safe_path.read_bytes()).hexdigest()))
     index_path = kb.KNOWLEDGE_DIR / "index.json"
-    index = json.loads(index_path.read_text(encoding="utf-8"))
+    index_bytes = index_path.read_bytes()
+    knowledge_index_sha256 = hashlib.sha256(index_bytes).hexdigest()
+    index = json.loads(index_bytes.decode("utf-8"))
     for entry in index.get("data", []):
         rel = entry.get("path")
         path = kb.ROOT / rel if isinstance(rel, str) else None
@@ -239,7 +251,7 @@ def _knowledge_snapshot() -> dict:
     if kb.DB_PATH.is_file():
         try:
             uri = kb.DB_PATH.resolve().as_uri() + "?mode=ro"
-            with sqlite3.connect(uri, uri=True, timeout=1) as conn:
+            with closing(sqlite3.connect(uri, uri=True, timeout=1)) as conn:
                 meta = dict(conn.execute("SELECT key, value FROM index_meta"))
             index_info = {
                 "state": "available" if meta.get("corpus_manifest_sha256") == corpus_sha else "stale",
@@ -258,7 +270,9 @@ def _knowledge_snapshot() -> dict:
                           "embedding_dimensions": None, "source_worktree_dirty": None}
     return {"scope": "knowledge", "corpus_sha256": corpus_sha,
             "source_revision": revision, "source_worktree_dirty": dirty,
-            "index": index_info, "_allowed_paths": allowed_paths}
+            "knowledge_index_sha256": knowledge_index_sha256,
+            "index": index_info, "source_snapshot_partial": partial_source_snapshot,
+            "_allowed_paths": allowed_paths}
 
 
 def _code_snapshot() -> tuple[dict, dict[str, Path]]:
@@ -288,7 +302,9 @@ def _keyword_snapshot(kind: str) -> tuple[dict, dict[str, Path]]:
 
     include_docs = kind == "all"
     allowed = {}
-    for section in kb_grep.load(include_docs=include_docs):
+    content_hashes = {}
+    for section in kb_grep.load(root=kb_grep.DEFAULT_KNOWLEDGE,
+                                include_docs=include_docs):
         rel = section.get("path")
         if not isinstance(rel, str):
             continue
@@ -303,8 +319,13 @@ def _keyword_snapshot(kind: str) -> tuple[dict, dict[str, Path]]:
         safe_path = _safe_source_path(path, roots)
         if safe_path is not None and safe_path.is_file():
             allowed[rel] = safe_path
-    records = [(rel, hashlib.sha256(path.read_bytes()).hexdigest())
-               for rel, path in allowed.items()]
+            content_hash = section.get("content_hash")
+            if isinstance(content_hash, str):
+                previous = content_hashes.setdefault(rel, content_hash)
+                if previous != content_hash:
+                    raise OSError("keyword source changed while building snapshot")
+    records = [(rel, content_hashes[rel]) for rel in sorted(allowed)
+               if rel in content_hashes]
     scope = "keyword_all" if include_docs else "keyword_knowledge"
     return ({"scope": scope, "corpus_sha256": _manifest_sha256(records)}, allowed)
 
@@ -471,9 +492,14 @@ def _read_reference(args: dict) -> dict:
         if (live.get("corpus_sha256") != entry["snapshot"].get("corpus_sha256")
                 or live.get("source_revision") != entry["snapshot"].get("source_revision")
                 or live.get("source_worktree_dirty") != entry["snapshot"].get("source_worktree_dirty")
+                or live.get("knowledge_index_sha256") != entry["snapshot"].get("knowledge_index_sha256")
                 or live.get("index") != entry["snapshot"].get("index")):
             return {"schema": "mlog-kb-read/v1", "action": "read", "status": "error",
                     "error": {"code": "stale_evidence", "message": "Knowledge source or index changed; run Search again."}}
+        if (entry["scope"] in ("keyword_knowledge", "keyword_all")
+                and live.get("retrieval_corpus") != entry["snapshot"].get("retrieval_corpus")):
+            return {"schema": "mlog-kb-read/v1", "action": "read", "status": "error",
+                    "error": {"code": "stale_evidence", "message": "Keyword retrieval sources changed; run Search again."}}
         path = _trusted_path(entry["path"], scope=entry["scope"],
                              allowed_paths=allowed_paths)
         raw = path.read_bytes()
@@ -557,7 +583,8 @@ def _compact_terms(result: dict) -> list[dict]:
 
 
 def _compact_hit(hit: dict, *, scope: str, snapshot: dict, rank: int,
-                 allowed_paths: dict[str, Path]) -> dict:
+                 allowed_paths: dict[str, Path],
+                 require_indexed_hash: bool = False) -> dict:
     path = str(hit.get("path") or "")
     start, end = hit.get("start"), hit.get("end")
     if type(start) is not int or type(end) is not int or start < 1 or end < start:
@@ -568,7 +595,10 @@ def _compact_hit(hit: dict, *, scope: str, snapshot: dict, rank: int,
     except (OSError, ValueError):
         digest = None
     indexed_hash = hit.get("content_hash")
-    if indexed_hash and digest != indexed_hash:
+    if require_indexed_hash and (not isinstance(indexed_hash, str)
+                                 or re.fullmatch(r"[0-9a-f]{64}", indexed_hash) is None):
+        digest = None
+    elif indexed_hash and digest != indexed_hash:
         digest = None
     evidence_ref = (_issue_reference(path=path, scope=scope, snapshot=snapshot,
                                      content_sha256=digest, start=start, end=end,
@@ -745,7 +775,8 @@ def _compact_search(args: dict) -> dict:
     snapshot = _knowledge_snapshot()
     allowed_paths = snapshot.pop("_allowed_paths", {})
     index_state = snapshot["index"]["state"]
-    if index_state == "stale" and structured_fact is None:
+    partial_source_snapshot = bool(snapshot.get("source_snapshot_partial"))
+    if index_state == "stale" and structured_fact is None and not partial_source_snapshot:
         return {"schema": "mlog-kb-compact/v1", "action": "search", "mode": "unavailable",
                 "status": "stale_index", "degraded": True, "snapshot": snapshot,
                 "hits": [], "official_terms": [], "truncated": False,
@@ -781,11 +812,16 @@ def _compact_search(args: dict) -> dict:
     compact = []
     for i, hit in enumerate(raw_hits, 1):
         item = _compact_hit(hit, scope=hit_scope, snapshot=snapshot,
-                            rank=requested_offset + i, allowed_paths=allowed_paths)
+                            rank=requested_offset + i, allowed_paths=allowed_paths,
+                            require_indexed_hash=(hit_scope.startswith("keyword_")
+                                                  or (partial_source_snapshot
+                                                      and hit_scope == "knowledge")))
         if item.get("evidence_ref"):
             compact.append(item)
     unavailable_hits = len(raw_hits) - len(compact)
-    degradation_reason = ("index_missing" if index_state == "missing" else
+    degradation_reason = ("partial_source_snapshot" if partial_source_snapshot else
+                          "index_stale" if index_state == "stale" else
+                          "index_missing" if index_state == "missing" else
                           "embedding_runtime_unavailable" if mode == "sparse" else
                           "lexical_fallback" if mode == "keyword" else None)
     degraded = degradation_reason is not None
