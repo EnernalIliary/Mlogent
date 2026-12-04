@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from contextlib import closing
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
@@ -248,7 +249,7 @@ def _knowledge_snapshot() -> dict:
     if kb.DB_PATH.is_file():
         try:
             uri = kb.DB_PATH.resolve().as_uri() + "?mode=ro"
-            with sqlite3.connect(uri, uri=True, timeout=1) as conn:
+            with closing(sqlite3.connect(uri, uri=True, timeout=1)) as conn:
                 meta = dict(conn.execute("SELECT key, value FROM index_meta"))
             index_info = {
                 "state": "available" if meta.get("corpus_manifest_sha256") == corpus_sha else "stale",
@@ -567,7 +568,8 @@ def _compact_terms(result: dict) -> list[dict]:
 
 
 def _compact_hit(hit: dict, *, scope: str, snapshot: dict, rank: int,
-                 allowed_paths: dict[str, Path]) -> dict:
+                 allowed_paths: dict[str, Path],
+                 require_indexed_hash: bool = False) -> dict:
     path = str(hit.get("path") or "")
     start, end = hit.get("start"), hit.get("end")
     if type(start) is not int or type(end) is not int or start < 1 or end < start:
@@ -578,7 +580,10 @@ def _compact_hit(hit: dict, *, scope: str, snapshot: dict, rank: int,
     except (OSError, ValueError):
         digest = None
     indexed_hash = hit.get("content_hash")
-    if indexed_hash and digest != indexed_hash:
+    if require_indexed_hash and (not isinstance(indexed_hash, str)
+                                 or re.fullmatch(r"[0-9a-f]{64}", indexed_hash) is None):
+        digest = None
+    elif indexed_hash and digest != indexed_hash:
         digest = None
     evidence_ref = (_issue_reference(path=path, scope=scope, snapshot=snapshot,
                                      content_sha256=digest, start=start, end=end,
@@ -792,7 +797,8 @@ def _compact_search(args: dict) -> dict:
     compact = []
     for i, hit in enumerate(raw_hits, 1):
         item = _compact_hit(hit, scope=hit_scope, snapshot=snapshot,
-                            rank=requested_offset + i, allowed_paths=allowed_paths)
+                            rank=requested_offset + i, allowed_paths=allowed_paths,
+                            require_indexed_hash=partial_source_snapshot)
         if item.get("evidence_ref"):
             compact.append(item)
     unavailable_hits = len(raw_hits) - len(compact)

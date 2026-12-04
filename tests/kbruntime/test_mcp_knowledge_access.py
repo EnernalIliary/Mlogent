@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 from pathlib import Path
+import sqlite3
 import sys
 import tempfile
 import unittest
+from contextlib import ExitStack, closing
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,6 +33,53 @@ class McpKnowledgeAccess(unittest.TestCase):
     def _compact_search(self, **extra):
         return queries.knowledge({"query": "LogicBlock instructionsPerTick",
                                   "response_mode": "compact", **extra})
+
+    def _partial_source_fixture(self, directory):
+        root = Path(directory)
+        knowledge = root / "knowledge"
+        article_dir = knowledge / "01-execution"
+        article_dir.mkdir(parents=True)
+        good = article_dir / "E01-执行预算.md"
+        missing = article_dir / "E05-链接与@常量.md"
+        good.write_text("# Execution budget\nLogicBlock instructionsPerTick\n", encoding="utf-8")
+        (knowledge / "index.json").write_text(json.dumps({"domains": [{
+            "id": "01-execution", "articles": [
+                {"path": "knowledge/01-execution/E01-执行预算.md"},
+                {"path": "knowledge/01-execution/E05-链接与@常量.md"},
+            ]}], "data": []}), encoding="utf-8")
+        db = root / "out" / "kb.sqlite3"
+        db.parent.mkdir()
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute("CREATE TABLE index_meta (key TEXT PRIMARY KEY, value TEXT)")
+            conn.execute("INSERT INTO index_meta VALUES (?, ?)",
+                         ("corpus_manifest_sha256", "old-index-manifest"))
+            conn.commit()
+
+        def corpus(*, allow_missing_articles=False):
+            if not missing.is_file() and not allow_missing_articles:
+                raise SystemExit("knowledge index points at a missing UTF-8 article")
+            sources = [(good, "doc")]
+            if missing.is_file():
+                sources.append((missing, "doc"))
+            return sources
+
+        patches = [
+            patch.object(kb, "ROOT", root),
+            patch.object(kb, "KNOWLEDGE_DIR", knowledge),
+            patch.object(kb, "DB_PATH", db),
+            patch.object(kb, "DOC_FILES", ()),
+            patch.object(kb, "DOC_GLOBS", ()),
+            patch.object(kb, "EXCLUDE_DIRS", frozenset()),
+            patch.object(kb, "_corpus", side_effect=corpus),
+        ]
+        return patches, good, missing, db
+
+    @staticmethod
+    def _indexed_hit(path, content, content_hash="auto"):
+        return {"path": path, "start": 1, "end": 2, "kind": "doc",
+                "heading": "Execution budget", "text": content, "score": 0.02,
+                "content_hash": hashlib.sha256(content.encode("utf-8")).hexdigest()
+                if content_hash == "auto" else content_hash}
 
     def test_legacy_request_retains_exact_default_response(self):
         request = {"query": "duo range"}
@@ -133,6 +183,91 @@ class McpKnowledgeAccess(unittest.TestCase):
             result = queries._compact_search({"query": "sparse only", "response_mode": "compact"})
         self.assertTrue(result["degraded"])
         self.assertEqual(result["degradation_reason"], "embedding_runtime_unavailable")
+
+    def test_partial_source_search_read_omits_missing_unicode_article(self):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-partial-") as directory:
+            patches, good, missing, _db = self._partial_source_fixture(directory)
+            good_hit = self._indexed_hit("knowledge/01-execution/E01-执行预算.md",
+                                         good.read_text(encoding="utf-8"))
+            good_hit["content_hash"] = hashlib.sha256(good.read_bytes()).hexdigest()
+            missing_hit = self._indexed_hit("knowledge/01-execution/E05-链接与@常量.md",
+                                            "missing old-index content\n")
+            result_value = {"count": 2, "mode": "hybrid", "hits": [good_hit, missing_hit],
+                            "official_terms": []}
+            with ExitStack() as stack:
+                for item in patches:
+                    stack.enter_context(item)
+                stack.enter_context(patch.object(queries, "_structured_lookup", return_value=None))
+                stack.enter_context(patch.object(queries, "_knowledge_legacy", return_value=result_value))
+                snapshot = queries._knowledge_snapshot()
+                self.assertIn(good_hit["path"], snapshot["_allowed_paths"], snapshot)
+                trusted = queries._trusted_path(good_hit["path"], scope="knowledge",
+                                                allowed_paths=snapshot["_allowed_paths"])
+                self.assertEqual(trusted, good.resolve())
+                self.assertEqual(hashlib.sha256(trusted.read_bytes()).hexdigest(),
+                                 good_hit["content_hash"])
+                compact_good = queries._compact_hit(
+                    good_hit, scope="knowledge", snapshot=snapshot, rank=1,
+                    allowed_paths=snapshot["_allowed_paths"], require_indexed_hash=True)
+                self.assertIn("evidence_ref", compact_good, compact_good)
+                result = queries.knowledge({"query": "execution budget", "response_mode": "compact"})
+                self.assertEqual(result["status"], "ok", result)
+                self.assertTrue(result["degraded"])
+                self.assertEqual(result["degradation_reason"], "partial_source_snapshot")
+                self.assertTrue(result["snapshot"]["source_snapshot_partial"])
+                self.assertEqual(result["snapshot"]["index"]["state"], "stale")
+                self.assertEqual([hit["path"] for hit in result["hits"]], [good_hit["path"]])
+                self.assertEqual(result["unavailable_hits"], 1)
+                self.assertNotIn(missing_hit["path"], {hit["path"] for hit in result["hits"]})
+                self.assertRegex(result["hits"][0]["evidence_ref"], r"^ev1_")
+                read = queries.knowledge({"action": "read",
+                                          "evidence_ref": result["hits"][0]["evidence_ref"]})
+                self.assertEqual(read["status"], "ok")
+                self.assertIn("instructionsPerTick", read["text"])
+                self.assertFalse(missing.exists())
+
+    def test_partial_source_requires_a_matching_indexed_content_hash(self):
+        for content_hash in ("0" * 64, None):
+            with self.subTest(content_hash=content_hash), \
+                    tempfile.TemporaryDirectory(prefix="mlog-kb-partial-hash-") as directory:
+                patches, good, _missing, _db = self._partial_source_fixture(directory)
+                hit = self._indexed_hit("knowledge/01-execution/E01-执行预算.md",
+                                        good.read_text(encoding="utf-8"), content_hash)
+                with ExitStack() as stack:
+                    for item in patches:
+                        stack.enter_context(item)
+                    stack.enter_context(patch.object(queries, "_structured_lookup", return_value=None))
+                    stack.enter_context(patch.object(queries, "_knowledge_legacy", return_value={
+                        "count": 1, "mode": "hybrid", "hits": [hit], "official_terms": []}))
+                    result = queries.knowledge({"query": "execution budget",
+                                                "response_mode": "compact"})
+                self.assertEqual(result["status"], "no_evidence_ref")
+                self.assertEqual(result["hits"], [])
+                self.assertEqual(result["unavailable_hits"], 1)
+
+    def test_full_search_does_not_require_a_complete_source_snapshot(self):
+        legacy = {"count": 1, "mode": "hybrid", "hits": [{"path": "legacy"}]}
+        with patch.object(queries, "_knowledge_snapshot",
+                          side_effect=AssertionError("Full Search must not snapshot sources")), \
+                patch.object(queries, "_knowledge_legacy", return_value=legacy):
+            self.assertIs(queries.knowledge({"query": "legacy search"}), legacy)
+
+    def test_restored_article_returns_to_a_complete_index_snapshot(self):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-restored-") as directory:
+            patches, good, missing, db = self._partial_source_fixture(directory)
+            missing.write_text("# Link constants\ngetlink and @link\n", encoding="utf-8")
+            with ExitStack() as stack:
+                for item in patches:
+                    stack.enter_context(item)
+                records = [(kb._rel(path), hashlib.sha256(path.read_bytes()).hexdigest())
+                           for path in (good, missing)]
+                with closing(sqlite3.connect(db)) as conn:
+                    conn.execute("UPDATE index_meta SET value=? WHERE key=?",
+                                 (queries._manifest_sha256(records), "corpus_manifest_sha256"))
+                    conn.commit()
+                snapshot = queries._knowledge_snapshot()
+            self.assertFalse(snapshot["source_snapshot_partial"])
+            self.assertEqual(snapshot["index"]["state"], "available")
 
     def test_read_rejects_paths_and_invalid_ranges(self):
         unknown = queries.knowledge({"action": "read", "evidence_ref": "../../etc/passwd"})
