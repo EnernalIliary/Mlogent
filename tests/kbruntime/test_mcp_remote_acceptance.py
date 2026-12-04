@@ -45,6 +45,33 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
         self.assertIsNone(handlers[0].redirect_request(
             None, None, 302, "Found", {}, "https://other.example/mcp"))
 
+    def test_post_advertises_both_streamable_http_response_types(self):
+        class FakeResponse:
+            headers = {}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def read(self):
+                return b'{"jsonrpc":"2.0","id":1,"result":{}}'
+
+        class CaptureOpener:
+            request = None
+
+            def open(self, request, timeout):
+                self.request = request
+                return FakeResponse()
+
+        client = remote.HTTPMCPClient("https://example.test", "test-secret", 2, 0)
+        capture = CaptureOpener()
+        client.opener = capture
+        client.post({"jsonrpc": "2.0", "id": 1})
+        self.assertEqual(capture.request.get_header("Accept"),
+                         "application/json, text/event-stream")
+
     def test_decode_tool_result_parses_json_text(self):
         payload = {"mode": "sparse", "hits": []}
         reply = {"result": {"isError": False, "content": [

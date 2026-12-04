@@ -123,7 +123,8 @@ class HTTPMCPClient:
     def post(self, payload: dict) -> tuple[dict, int, float]:
         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         headers = {"Authorization": "Bearer " + self.token,
-                   "Content-Type": "application/json", "Accept": "application/json"}
+                   "Content-Type": "application/json",
+                   "Accept": "application/json, text/event-stream"}
         if self.session_id:
             headers["Mcp-Session-Id"] = self.session_id
         started = time.monotonic()
