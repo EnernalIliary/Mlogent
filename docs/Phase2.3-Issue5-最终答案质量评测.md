@@ -1,6 +1,6 @@
 # Phase 2.3 Issue #5：评测工具收尾与最终答案质量评估
 
-本记录基于 PR #4 的 `71d55dc8e99f46422a0f05974f6ba55dcaa11cf5`。本轮只修复 B2 评测器报告问题，并建立最终答案质量评估所需的最小开发切片和可审计 harness；没有修改 MCP 默认行为、知识标签、B2 Benchmark 或生产索引。
+本记录保留 PR #4 最终答案质量工具的原始交付，并追加记录 review follow-up。Follow-up 在 `82091d7` 的基础上修正发布器向量门禁和评测器的语料/答案字节绑定；没有修改 MCP 默认行为、知识标签、B2 Benchmark 或生产索引。
 
 ## 状态
 
@@ -26,15 +26,15 @@
 - 证据锚点来自冻结审核账本或歧义挑战集；缺少直接证据的 unsupported 样本保持无锚点状态。
 - 切片 SHA-256、来源文件哈希、选择策略和样本计数见 `final_answer_quality_slice_v1_manifest.json`。
 
-JSONL 是样本数据的权威文件，旁边的 manifest 声明其 SHA-256 和结构契约。Harness 对 JSONL 做一次 `read_bytes()`，从这份 byte snapshot 计算 SHA-256，并解析同一份 bytes；之后才接受评分。它还检查 B2 来源文件的实际 SHA-256、父 corpus digest、Schema/版本、15 条计数、三类各 5 条、唯一且非空的 sample ID/Fact Group，以及只含 Calibration 的单审核者开发角色。digest 缺失、格式错误或与实际字节不一致时会在评分前失败。每份报告记录实际 digest、样本 ID digest、类别计数、Fact Group 计数和 digest，以及 evaluator 版本；generation run manifest 也必须绑定实际 slice、样本 ID 和 Fact Group digest。Harness 只写单独的报告路径，不会覆盖切片或输入 manifest。
+JSONL 是样本数据的权威文件，旁边的 manifest 声明其 SHA-256 和结构契约。Harness 对 JSONL 做一次 `read_bytes()`，从这份 byte snapshot 计算 SHA-256，并解析同一份 bytes；之后才接受评分。它检查 6 个 B2 来源文件的实际 SHA-256、B2 的两个冻结标志和所有 freeze gates，并按 B2 构建器的相同规则重算 130 个当前语料输入的清单和摘要。当前语料摘要必须与切片父摘要及冻结 B2 Manifest 相同，否则拒绝评测。Harness 还验证 Schema/版本、15 条计数、三类各 5 条、唯一且非空的 sample ID/Fact Group，以及只含 Calibration 的单审核者开发角色。digest 缺失、格式错误或与实际字节不一致时会在评分前失败。每份报告记录实际语料摘要、切片摘要、样本 ID digest、类别计数、Fact Group 计数和 digest，以及 evaluator 版本。
 
 ## Issue #6：切片完整性加固
 
 当前权威 JSONL 的 SHA-256 为 `4c3557cef88d1c97999fa4f3a77db674d019e4827bf682a0786ad4ecb90e3d1e`；报告从实际读取的字节计算出同一值，并记录 `hash_and_parse_same_byte_snapshot=true`。Harness 同时验证 manifest 中列出的 6 个冻结 B2 来源文件哈希及父 corpus SHA-256 `6319a0a6bb8a73068c811074a972de7d37cb3182b7b4fa70a1b715b5aeb41e99`。
 
-运行记录包含 slice schema/version、数据集与父 corpus 版本、15 条样本数、`5/5/5` 类别分布、样本 ID SHA-256、15 个唯一 Fact Group 的计数和摘要，以及 evaluator 版本 `final-answer-quality-eval-v1.1.0`。生成模型的 run manifest 必须带入实际 slice、样本 ID 和 Fact Group 摘要，否则拒绝评分。
+运行记录包含 slice schema/version、数据集与父 corpus 版本、重算后的 130 项语料 SHA-256 和冻结门状态、15 条样本数、`5/5/5` 类别分布、样本 ID SHA-256、15 个唯一 Fact Group 的计数和摘要，以及 evaluator 版本 `final-answer-quality-eval-v1.2.0`。生成模型的 run manifest 必须带入实际 slice、样本 ID、Fact Group 摘要和答案 JSONL 的 `answers_sha256`；评测器按同一份答案字节快照进行哈希和解析，并将 SHA-256 写入 run report。
 
-Fail-closed 回归覆盖：切片字节在 manifest digest 不变时被更改、缺失/格式错误/错误 digest、缺失或重复 sample ID、缺失或重复 Fact Group、错误样本数或类别分布、manifest/row schema 不匹配、冻结来源哈希或父 corpus 不匹配、run manifest 错误绑定、报告路径覆盖输入被拒绝，以及未变更切片的成功绑定。14 项最终答案 harness 测试通过。
+Fail-closed 回归覆盖：切片字节在 manifest digest 不变时被更改、缺失/格式错误/错误 digest、缺失或重复 sample ID、缺失或重复 Fact Group、错误样本数或类别分布、manifest/row schema 不匹配、冻结来源哈希、B2 冻结标志、实际 130 项语料快照、答案字节 SHA-256、run manifest 绑定、报告路径覆盖输入，以及未变更切片的成功绑定。16 项最终答案 harness 测试通过。
 
 若后续使用这个切片来调整 prompt 或实现，所有相关判断都属于开发过程。冻结 Validation 只能在模型、prompt 和评估流程固定后做一次性留出评估；一旦结果影响开发，就要把用到的 Validation 样本及 Fact Group 标成开发数据，不能再称为独立留出。不得用模型裁判替代人工证据审核。
 
@@ -49,7 +49,7 @@ Fail-closed 回归覆盖：切片字节在 manifest digest 不变时被更改、
 
 确定性路径或锚点匹配不代表语义支持；语义对应关系仍需人工判断。答案正确性、引用质量和 unsupported claims 不合并为一个分数。运行 Manifest 要记录模型及 revision、prompt ID/version/hash、数据版本和 UTC 运行时间；不能放凭据。
 
-输入格式使用 JSONL 答案行和一个 JSON run manifest。每行答案包含 `sample_id`、`final_answer`、`disposition`、`citations`、`claims`；引用包含 `path`、`line_start`、`line_end`、`game_version`；主张包含 `text`、同一答案中的 `citation_indices` 和人工审核的 `support_status`。答案级 `manual_review` 记录 `answer_correctness`、`reviewer_id` 与 `reviewed_at`。run manifest 必须提供 harness 校验的模型、prompt、slice、B2 corpus hash 和 `generated_at_utc` 字段，且不得包含 token、API key 等凭据。
+输入格式使用 JSONL 答案行和一个 JSON run manifest。每行答案包含 `sample_id`、`final_answer`、`disposition`、`citations`、`claims`；引用包含 `path`、`line_start`、`line_end`、`game_version`；主张包含 `text`、同一答案中的 `citation_indices` 和人工审核的 `support_status`。答案级 `manual_review` 记录 `answer_correctness`、`reviewer_id` 与 `reviewed_at`。run manifest 必须提供 harness 校验的模型、prompt、slice、B2 corpus hash、答案文件 SHA-256 `answers_sha256` 和 `generated_at_utc` 字段，且不得包含 token、API key 等凭据。
 
 当前可复现命令：
 
@@ -62,8 +62,8 @@ python tests/kbruntime/final_answer_quality_eval.py
 
 ## 本轮验证
 
-- B2 回归 + 最终答案 harness：24/24 PASS，其中 B2 evaluator 10/10、答案切片/harness 14/14。
+- B2 回归 + 最终答案 harness：26/26 PASS，其中 B2 evaluator 10/10、答案切片/harness 16/16。
 - Knowledge Quality：6/6 PASS。
-- KB Runtime：23/23 PASS；执行时出现既有 `knowledge/tools/check_en.py:28` `SyntaxWarning`，不影响通过结果。
+- KB Runtime：24/24 PASS，含 NULL 向量拒绝回归；执行时出现既有 `knowledge/tools/check_en.py:28` `SyntaxWarning`，不影响通过结果。
 - Repo Manifest：400/400 PASS；`git diff --check`：PASS。
 - 真实生成答案质量：NOT RUN，报告计数为 0；测试用的合成记录只用于验证代码，不计入评测结果。

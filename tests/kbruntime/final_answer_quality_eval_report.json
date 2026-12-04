@@ -24,7 +24,18 @@
     "fact_group_ids_sha256": "74b8cf775c57259fed22cd98b400167037132347ffe96be12b70792837a7d53c",
     "validation_rows_used": 0
   },
-  "evaluator_version": "final-answer-quality-eval-v1.1.0",
+  "b2_corpus_integrity": {
+    "status": "PASS",
+    "algorithm": "SHA-256",
+    "expected_sha256": "6319a0a6bb8a73068c811074a972de7d37cb3182b7b4fa70a1b715b5aeb41e99",
+    "actual_sha256": "6319a0a6bb8a73068c811074a972de7d37cb3182b7b4fa70a1b715b5aeb41e99",
+    "input_count": 130,
+    "manifest_frozen": true,
+    "threshold_calibration_permitted": true,
+    "all_freeze_gates_passed": true,
+    "freeze_gate_count": 10
+  },
+  "evaluator_version": "final-answer-quality-eval-v1.2.0",
   "slice_version": "final-answer-quality-slice-v1.0.0",
   "slice_sha256": "4c3557cef88d1c97999fa4f3a77db674d019e4827bf682a0786ad4ecb90e3d1e",
   "parent_b2_corpus_sha256": "6319a0a6bb8a73068c811074a972de7d37cb3182b7b4fa70a1b715b5aeb41e99",

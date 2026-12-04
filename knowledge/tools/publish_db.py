@@ -54,7 +54,9 @@ def validate(path: Path, *, require_runtime_schema: bool = True) -> dict:
             if dimensions <= 0:
                 raise ValueError("embedding_dimensions must be positive; sparse-only staging is not publishable")
             bad_vectors = cx.execute(
-                "select count(*) from chunks where length(vec) != ?", (dimensions * 4,)
+                "select count(*) from chunks "
+                "where vec is null or typeof(vec) != 'blob' or length(vec) != ?",
+                (dimensions * 4,),
             ).fetchone()[0]
             if bad_vectors:
                 raise ValueError(

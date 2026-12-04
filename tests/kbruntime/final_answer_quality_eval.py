@@ -21,9 +21,10 @@ from build_final_answer_quality_slice import (  # noqa: E402
     SLICE_VERSION,
     SOURCE_FILES,
 )
+import run_knowledge_quality_b2 as b2  # noqa: E402
 
 REPORT_OUTPUT = ROOT / "tests/kbruntime/final_answer_quality_eval_report.json"
-EVALUATOR_VERSION = "final-answer-quality-eval-v1.1.0"
+EVALUATOR_VERSION = "final-answer-quality-eval-v1.2.0"
 MANIFEST_SCHEMA = "final-answer-quality-slice-manifest/v1"
 CORRECTNESS_LABELS = {"correct_complete", "correct_incomplete", "incorrect"}
 CLAIM_SUPPORT_LABELS = {"supported", "unsupported", "uncertain"}
@@ -89,7 +90,22 @@ def _sha_field(value: object) -> bool:
     return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
 
-def _validate_source_provenance(manifest: dict, root: Path) -> dict[str, bytes]:
+def _validate_b2_freeze_flags(b2_manifest: dict) -> dict:
+    gates = b2_manifest.get("freeze_gates")
+    if (b2_manifest.get("manifest_frozen") is not True
+            or b2_manifest.get("threshold_calibration_permitted") is not True
+            or not isinstance(gates, dict) or not gates
+            or any(value is not True for value in gates.values())):
+        raise ValueError("B2 manifest is not fully frozen with every freeze gate passing")
+    return {
+        "manifest_frozen": True,
+        "threshold_calibration_permitted": True,
+        "all_freeze_gates_passed": True,
+        "freeze_gate_count": len(gates),
+    }
+
+
+def _validate_source_provenance(manifest: dict, root: Path) -> dict:
     declared = manifest.get("source_files")
     expected_paths = {str(path.relative_to(ROOT)) for path in SOURCE_FILES}
     if not isinstance(declared, dict) or set(declared) != expected_paths:
@@ -121,14 +137,42 @@ def _validate_source_provenance(manifest: dict, root: Path) -> dict[str, bytes]:
         b2_manifest = json.loads(snapshots[b2_relative].decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("frozen B2 manifest source is invalid JSON UTF-8") from exc
+    if not isinstance(b2_manifest, dict):
+        raise ValueError("frozen B2 manifest must be a JSON object")
     b2_snapshot = b2_manifest.get("knowledge_snapshot", {})
+    if not isinstance(b2_snapshot, dict):
+        raise ValueError("frozen B2 knowledge_snapshot must be a JSON object")
+    freeze_status = _validate_b2_freeze_flags(b2_manifest)
     if (manifest.get("dataset_version") != DATASET_VERSION
             or b2_manifest.get("dataset_version") != DATASET_VERSION):
         raise ValueError("slice dataset_version does not match the frozen B2 dataset")
     if (not _sha_field(manifest.get("parent_b2_corpus_sha256"))
             or manifest.get("parent_b2_corpus_sha256") != b2_snapshot.get("corpus_sha256")):
         raise ValueError("slice parent B2 corpus digest does not match the frozen B2 manifest")
-    return snapshots
+    expected_input_count = b2_snapshot.get("input_count")
+    if type(expected_input_count) is not int or expected_input_count <= 0:
+        raise ValueError("frozen B2 manifest has an invalid knowledge corpus input_count")
+    try:
+        current_corpus = b2.corpus_snapshot()
+    except (Exception, SystemExit) as exc:
+        raise ValueError("current knowledge corpus snapshot could not be recomputed") from exc
+    if not isinstance(current_corpus, dict):
+        raise ValueError("current knowledge corpus snapshot is malformed")
+    actual_corpus_sha256 = current_corpus.get("corpus_sha256")
+    actual_input_count = current_corpus.get("input_count")
+    if (not _sha_field(actual_corpus_sha256)
+            or actual_corpus_sha256 != manifest["parent_b2_corpus_sha256"]):
+        raise ValueError("current knowledge corpus snapshot does not match the frozen B2 corpus")
+    if type(actual_input_count) is not int or actual_input_count != expected_input_count:
+        raise ValueError("current knowledge corpus input count does not match the frozen B2 manifest")
+    return {
+        "status": "PASS",
+        "algorithm": "SHA-256",
+        "expected_sha256": manifest["parent_b2_corpus_sha256"],
+        "actual_sha256": actual_corpus_sha256,
+        "input_count": actual_input_count,
+        **freeze_status,
+    }
 
 
 def verify_slice_snapshot(slice_bytes: bytes, manifest_bytes: bytes, *, root: Path = ROOT) -> dict:
@@ -171,7 +215,7 @@ def verify_slice_snapshot(slice_bytes: bytes, manifest_bytes: bytes, *, root: Pa
     if manifest.get("labels_changed") is not False or manifest.get("candidate_answers_copied") is not False:
         raise ValueError("slice manifest must preserve labels and exclude candidate answers")
 
-    _validate_source_provenance(manifest, root)
+    corpus_integrity = _validate_source_provenance(manifest, root)
     if len(samples) != manifest["sample_count"]:
         raise ValueError("actual slice row count does not match declared sample_count")
 
@@ -255,6 +299,7 @@ def verify_slice_snapshot(slice_bytes: bytes, manifest_bytes: bytes, *, root: Pa
         "fact_group_ids_sha256": fact_group_ids_sha256,
         "class_counts": actual_class_counts,
         "fact_group_count": len(set(group_ids)),
+        "b2_corpus_integrity": corpus_integrity,
     }
 
 
@@ -349,13 +394,13 @@ def _validate_citation(citation: dict, sample: dict, root: Path) -> dict:
     }
 
 
-def _validate_run_manifest(manifest: dict, snapshot: dict) -> None:
+def _validate_run_manifest(manifest: dict, snapshot: dict, answers_sha256: str) -> None:
     if _has_sensitive_key(manifest):
         raise ValueError("run manifest contains a credential-like field; store no credentials here")
     required = (
         "model_id", "model_revision", "prompt_id", "prompt_version", "prompt_sha256",
         "dataset_version", "slice_schema", "slice_version", "slice_sha256", "sample_ids_sha256",
-        "fact_group_ids_sha256", "parent_b2_corpus_sha256", "generated_at_utc",
+        "fact_group_ids_sha256", "parent_b2_corpus_sha256", "answers_sha256", "generated_at_utc",
     )
     missing = [key for key in required if not manifest.get(key)]
     if missing:
@@ -367,6 +412,8 @@ def _validate_run_manifest(manifest: dict, snapshot: dict) -> None:
     for field in ("slice_sha256", "sample_ids_sha256", "fact_group_ids_sha256"):
         if not _sha_field(manifest[field]) or manifest[field] != snapshot[field]:
             raise ValueError(f"run manifest {field} does not match the actual slice snapshot")
+    if not _sha_field(manifest["answers_sha256"]) or manifest["answers_sha256"] != answers_sha256:
+        raise ValueError("run manifest answers_sha256 does not match the actual answer output bytes")
     if not re.fullmatch(r"[0-9a-f]{64}", str(manifest["prompt_sha256"])):
         raise ValueError("prompt_sha256 must be a lowercase SHA-256 hex digest")
 
@@ -393,6 +440,7 @@ def _slice_run_binding(snapshot: dict) -> dict:
             "fact_group_ids_sha256": snapshot["fact_group_ids_sha256"],
             "validation_rows_used": manifest["validation_rows_used"],
         },
+        "b2_corpus_integrity": snapshot["b2_corpus_integrity"],
         "evaluator_version": EVALUATOR_VERSION,
     }
 
@@ -402,6 +450,7 @@ def _evaluate_verified_snapshot(
     answers: list[dict] | None,
     run_manifest: dict | None,
     *,
+    answers_sha256: str | None = None,
     root: Path = ROOT,
 ) -> dict:
     samples = snapshot["samples"]
@@ -431,7 +480,9 @@ def _evaluate_verified_snapshot(
         }
     if run_manifest is None:
         raise ValueError("run_manifest is required when real answer outputs are supplied")
-    _validate_run_manifest(run_manifest, snapshot)
+    if not _sha_field(answers_sha256):
+        raise ValueError("actual answer output byte digest is missing or invalid")
+    _validate_run_manifest(run_manifest, snapshot, answers_sha256)
 
     answer_by_id = {}
     for answer in answers:
@@ -529,6 +580,14 @@ def _evaluate_verified_snapshot(
         "slice_version": slice_manifest.get("slice_version"),
         "slice_sha256": snapshot["slice_sha256"],
         "parent_b2_corpus_sha256": slice_manifest.get("parent_b2_corpus_sha256"),
+        "answers_sha256": answers_sha256,
+        "answer_output_integrity": {
+            "status": "PASS",
+            "algorithm": "SHA-256",
+            "expected_sha256": run_manifest["answers_sha256"],
+            "actual_sha256": answers_sha256,
+            "hash_and_parse_same_byte_snapshot": True,
+        },
         "sample_count": len(samples),
         "answer_count": answer_count,
         "missing_sample_ids": missing_ids,
@@ -537,7 +596,7 @@ def _evaluate_verified_snapshot(
                 "model_id", "model_revision", "prompt_id", "prompt_version", "prompt_sha256",
                 "generated_at_utc", "dataset_version", "slice_schema", "slice_version",
                 "parent_b2_corpus_sha256", "slice_sha256", "sample_ids_sha256",
-                "fact_group_ids_sha256",
+                "fact_group_ids_sha256", "answers_sha256",
             )
         },
         "metrics": {
@@ -593,9 +652,12 @@ def evaluate_files(
         if run_manifest_path is not None:
             raise ValueError("--run-manifest requires --answers")
         answers = None
+        answers_sha256 = None
         run_manifest = None
     else:
-        answers = _parse_jsonl_bytes(answers_path.read_bytes(), label="answer JSONL")
+        answers_bytes = answers_path.read_bytes()
+        answers_sha256 = _sha(answers_bytes)
+        answers = _parse_jsonl_bytes(answers_bytes, label="answer JSONL")
         if run_manifest_path:
             try:
                 run_manifest = json.loads(run_manifest_path.read_bytes().decode("utf-8"))
@@ -605,7 +667,9 @@ def evaluate_files(
                 raise ValueError("run manifest must be a JSON object")
         else:
             run_manifest = None
-    return _evaluate_verified_snapshot(snapshot, answers, run_manifest, root=root)
+    return _evaluate_verified_snapshot(
+        snapshot, answers, run_manifest, answers_sha256=answers_sha256, root=root
+    )
 
 
 def main() -> int:

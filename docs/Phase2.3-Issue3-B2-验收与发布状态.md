@@ -54,15 +54,15 @@ Calibration 仅用于离线阈值扫描，选中信号为 `candidate_term_covera
 | 本地 Active→B1 对照 | PASS_REPORTED | Issue #3 验收评论报告 Sparse/Dense/Hybrid 各回放 318 条查询，排名变化和 Top-1 路径变化均为 0 |
 | 当前云端 checkout 的 Dense / Hybrid | NOT RUN | 本次云端 B2 staging 为零维；不将云端缺文件状态混写成本地验收未完成 |
 | 当前云端 checkout 的活动 SQLite 对照 | NOT RUN | `out/_kb/kb.sqlite3` 不在本 checkout；外部本地只读验收状态见 Issue #3 评论 |
-| 当前云端 sparse staging 发布门禁 | BLOCKED | 此 staging `embedding_dimensions=0`；发布器拒绝零维向量库。Issue #3 评论另报告真实本地 staging 的 `publish_db.validate` 通过 |
+| 当前云端 sparse staging 发布门禁 | BLOCKED | 此 staging `embedding_dimensions=0`；发布器拒绝零维向量库，并显式拒绝 NULL 或非 BLOB 向量。Issue #3 评论另报告真实本地 staging 的 `publish_db.validate` 通过 |
 | 生产知识库发布 | NOT RUN | 未执行生产发布或覆盖活动库；本地只读验收和 staging validate 不等于已发布 |
 
 ## 测试
 
 - B2 结构回归：原 PR #4 验收为 7/7；Issue #5 修复后为 10/10 PASS。
-- 最终答案质量 slice/harness：Issue #6 integrity hardening 后 14/14 PASS；真实生成答案评测 NOT RUN。
+- 最终答案质量 slice/harness：Issue #6 integrity hardening 后 14/14；PR #4 review follow-up 后 16/16 PASS。验证实际 130 项 B2 语料摘要和冻结门禁，并校验答案字节 SHA-256；真实生成答案评测 NOT RUN。
 - Knowledge Quality：6/6 PASS。
-- KB Runtime：23/23 PASS。
+- KB Runtime：PR #4 review follow-up 后 24/24 PASS，含 NULL 向量拒绝回归。
 - Resource Scheduler：14/14 PASS；Workflow DB：13/13 PASS。
 - `python gate.py`：PR #4 旧基线结果为 57/67 passed、9 SKIP（外部项目/工具缺失）、1 WARN（旧云端 checkout 没有 active SQLite）；Issue #5 未重跑整仓 gate。
 - `knowledge/tools/check_kb.py --strict`：PASS，0 errors、333 warnings。

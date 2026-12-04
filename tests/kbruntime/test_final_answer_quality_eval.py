@@ -49,9 +49,9 @@ class FinalAnswerQualityEvalTests(unittest.TestCase):
         manifest_path.write_bytes(_manifest_bytes(manifest))
         return slice_path, manifest_path, raw, manifest
 
-    def _run_manifest(self, manifest=None):
+    def _run_manifest(self, manifest=None, answers=None):
         manifest = manifest or self.slice_manifest
-        return {
+        result = {
             "model_id": "synthetic-fixture-only",
             "model_revision": "test-only",
             "prompt_id": "synthetic-fixture-only",
@@ -66,6 +66,9 @@ class FinalAnswerQualityEvalTests(unittest.TestCase):
             "parent_b2_corpus_sha256": manifest["parent_b2_corpus_sha256"],
             "generated_at_utc": "2026-12-03T00:00:00Z",
         }
+        if answers is not None:
+            result["answers_sha256"] = hashlib.sha256(_slice_bytes(answers)).hexdigest()
+        return result
 
     def _write_run(self, answers, manifest):
         answers_path = self.temp_root / "answers.jsonl"
@@ -88,8 +91,37 @@ class FinalAnswerQualityEvalTests(unittest.TestCase):
         self.assertEqual(identity["class_counts"], {"answerable": 5, "unsupported": 5, "ambiguous": 5})
         self.assertEqual(identity["fact_group_count"], 15)
         self.assertEqual(identity["sample_ids_sha256"], self.slice_manifest["sample_ids_sha256"])
+        corpus = report["b2_corpus_integrity"]
+        self.assertEqual(corpus["status"], "PASS")
+        self.assertEqual(corpus["actual_sha256"], corpus["expected_sha256"])
+        self.assertEqual(corpus["input_count"], 130)
+        self.assertTrue(corpus["manifest_frozen"])
+        self.assertTrue(corpus["threshold_calibration_permitted"])
+        self.assertTrue(corpus["all_freeze_gates_passed"])
         self.assertEqual(report["evaluator_version"], evaluator.EVALUATOR_VERSION)
         self.assertEqual(slice_path.read_bytes(), raw)
+
+    def test_b2_freeze_flags_and_recomputed_corpus_are_required(self):
+        for field, value in (("manifest_frozen", False),
+                             ("threshold_calibration_permitted", False)):
+            with self.subTest(field=field):
+                manifest = {"manifest_frozen": True, "threshold_calibration_permitted": True,
+                            "freeze_gates": {"gate": True}}
+                manifest[field] = value
+                with self.assertRaisesRegex(ValueError, "not fully frozen"):
+                    evaluator._validate_b2_freeze_flags(manifest)
+        with self.assertRaisesRegex(ValueError, "not fully frozen"):
+            evaluator._validate_b2_freeze_flags({
+                "manifest_frozen": True, "threshold_calibration_permitted": True,
+                "freeze_gates": {"gate": False},
+            })
+
+        slice_path, manifest_path, _, _ = self._write_case()
+        current = evaluator.b2.corpus_snapshot()
+        current["corpus_sha256"] = "0" * 64
+        with patch.object(evaluator.b2, "corpus_snapshot", return_value=current):
+            with self.assertRaisesRegex(ValueError, "current knowledge corpus snapshot"):
+                evaluator.evaluate_files(slice_path, manifest_path, root=ROOT)
 
     def test_changed_slice_bytes_with_stale_manifest_digest_fail_closed(self):
         changed = self.canonical_slice_bytes + b"\n"
@@ -238,7 +270,7 @@ class FinalAnswerQualityEvalTests(unittest.TestCase):
         slice_path, manifest_path, _, manifest = self._write_case()
         for field in ("slice_sha256", "sample_ids_sha256", "fact_group_ids_sha256"):
             with self.subTest(field=field):
-                run_manifest = self._run_manifest(manifest)
+                run_manifest = self._run_manifest(manifest, [answer])
                 run_manifest[field] = "0" * 64
                 answers_path, run_path = self._write_run([answer], run_manifest)
                 with self.assertRaisesRegex(ValueError, field + " does not match"):
@@ -276,7 +308,7 @@ class FinalAnswerQualityEvalTests(unittest.TestCase):
             },
         }
         slice_path, manifest_path, _, manifest = self._write_case()
-        answers_path, run_path = self._write_run([answer], self._run_manifest(manifest))
+        answers_path, run_path = self._write_run([answer], self._run_manifest(manifest, [answer]))
         report = evaluator.evaluate_files(slice_path, manifest_path, answers_path, run_path, root=ROOT)
         metrics = report["metrics"]
         self.assertEqual(report["status"], "INCOMPLETE")
@@ -286,6 +318,11 @@ class FinalAnswerQualityEvalTests(unittest.TestCase):
             report["slice_identity"]["fact_group_ids_sha256"], manifest["fact_group_ids_sha256"]
         )
         self.assertEqual(report["slice_identity"]["class_counts"], manifest["class_counts"])
+        answers_sha256 = hashlib.sha256(answers_path.read_bytes()).hexdigest()
+        self.assertEqual(report["answers_sha256"], answers_sha256)
+        self.assertEqual(report["answer_output_integrity"]["actual_sha256"], answers_sha256)
+        self.assertEqual(report["run_manifest"]["answers_sha256"], answers_sha256)
+        self.assertTrue(report["answer_output_integrity"]["hash_and_parse_same_byte_snapshot"])
         self.assertEqual(metrics["answer_correctness"]["incorrect"], 1)
         self.assertEqual(metrics["citation_path_range_and_anchor"]["path_and_line_range_valid_count"], 1)
         self.assertEqual(
@@ -293,6 +330,27 @@ class FinalAnswerQualityEvalTests(unittest.TestCase):
         )
         self.assertEqual(metrics["faithfulness_unsupported_claims"]["unsupported"], 1)
         self.assertTrue(report["items"][0]["claims"][0]["numeric_or_version_claim"])
+
+    def test_changed_or_unbound_answer_bytes_fail_closed(self):
+        sample = self.samples[0]
+        answer = {
+            "sample_id": sample["sample_id"], "final_answer": "Synthetic fixture answer.",
+            "disposition": "answer", "citations": [], "claims": [],
+        }
+        slice_path, manifest_path, _, manifest = self._write_case()
+        answers_path, run_path = self._write_run(
+            [answer], self._run_manifest(manifest, [answer])
+        )
+        changed_answer = dict(answer, final_answer="Changed fixture answer.")
+        answers_path.write_bytes(_slice_bytes([changed_answer]))
+        with self.assertRaisesRegex(ValueError, "answers_sha256 does not match"):
+            evaluator.evaluate_files(slice_path, manifest_path, answers_path, run_path, root=ROOT)
+
+        run_manifest = self._run_manifest(manifest, [answer])
+        del run_manifest["answers_sha256"]
+        answers_path, run_path = self._write_run([answer], run_manifest)
+        with self.assertRaisesRegex(ValueError, "missing required fields: answers_sha256"):
+            evaluator.evaluate_files(slice_path, manifest_path, answers_path, run_path, root=ROOT)
 
     def test_single_reviewer_policy_and_credentials_are_enforced(self):
         samples = [row for row in self.samples if row["knowledge_answerability"] == "answerable"][:2]
@@ -307,7 +365,7 @@ class FinalAnswerQualityEvalTests(unittest.TestCase):
                 },
             })
         slice_path, manifest_path, _, manifest = self._write_case()
-        run_manifest = self._run_manifest(manifest)
+        run_manifest = self._run_manifest(manifest, answers)
         answers_path, run_path = self._write_run(answers, run_manifest)
         with self.assertRaisesRegex(ValueError, "single-reviewer policy"):
             evaluator.evaluate_files(slice_path, manifest_path, answers_path, run_path, root=ROOT)

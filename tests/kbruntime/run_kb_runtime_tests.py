@@ -258,6 +258,16 @@ class IndexBuildTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "do not match embedding_dimensions"):
                 publish_db.validate(staged)
 
+    def test_publish_refuses_null_vectors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            staged = Path(directory) / "staged.sqlite3"
+            self._make_publishable(staged, "new staged fact text")
+            conn = sqlite3.connect(staged)
+            conn.execute("update chunks set vec=NULL")
+            conn.commit(); conn.close()
+            with self.assertRaisesRegex(ValueError, "1 chunk vectors do not match"):
+                publish_db.validate(staged)
+
 
 class StructuredFacts(unittest.TestCase):
     def test_exact_numeric_fact_has_version_unit_and_source(self):
