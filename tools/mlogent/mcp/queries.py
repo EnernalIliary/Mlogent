@@ -108,7 +108,11 @@ def _knowledge_legacy(args):
     # lexical fallback; absence of optional models degrades to indexed FTS.
     try:
         import kb
-        if kb.DB_PATH.is_file():
+        index_available = kb.DB_PATH.is_file()
+        if requested_mode is not None and not index_available:
+            raise FileNotFoundError(
+                f"KB_MODE={requested_mode} requires a built SQLite index; not found at {kb.DB_PATH}")
+        if index_available:
             mode = requested_mode
             if mode is None:
                 mode = "sparse"

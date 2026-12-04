@@ -120,6 +120,34 @@ class McpKnowledgeAccess(unittest.TestCase):
         self.assertEqual(result["mode_source"], "auto")
         keyword_search.assert_called_once()
 
+    def test_explicit_modes_with_missing_index_do_not_fall_back_to_keyword(self):
+        missing_snapshot = {"scope": "knowledge", "corpus_sha256": "a" * 64,
+                            "source_revision": "b" * 40, "source_worktree_dirty": False,
+                            "knowledge_index_sha256": "c" * 64,
+                            "source_snapshot_partial": False,
+                            "index": {"state": "missing", "corpus_sha256": None,
+                                      "source_revision": None, "schema_version": None,
+                                      "chunker_version": None},
+                            "_allowed_paths": {}}
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-missing-index-") as directory:
+            missing_db = Path(directory) / "missing.sqlite3"
+            for mode in ("hybrid", "dense", "sparse"):
+                with self.subTest(mode=mode), \
+                        ExitStack() as stack:
+                    stack.enter_context(patch.dict(os.environ, {"KB_MODE": mode}))
+                    stack.enter_context(patch.object(kb, "DB_PATH", missing_db))
+                    stack.enter_context(patch.object(queries, "_structured_lookup", return_value=None))
+                    stack.enter_context(patch.object(queries, "_knowledge_snapshot",
+                                                     return_value=dict(missing_snapshot)))
+                    indexed_search = stack.enter_context(patch.object(kb, "search"))
+                    keyword_search = stack.enter_context(patch.object(kb_grep, "search"))
+                    for request in ({"query": "missing index"},
+                                    {"query": "missing index", "response_mode": "compact"}):
+                        with self.assertRaisesRegex(FileNotFoundError, "requires a built SQLite index"):
+                            queries.knowledge(request)
+                    indexed_search.assert_not_called()
+                    keyword_search.assert_not_called()
+
     def test_compact_explicit_mode_reports_source_and_dense_score_semantics(self):
         with tempfile.TemporaryDirectory(prefix="mlog-kb-compact-mode-") as directory:
             root = Path(directory)
