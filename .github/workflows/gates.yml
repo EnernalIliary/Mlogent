@@ -114,6 +114,9 @@ jobs:
       - name: MCP knowledge Search → Read regressions
         run: python tests/kbruntime/test_mcp_knowledge_access.py
 
+      - name: ModelScope distribution materials
+        run: python tests/deploy/test_modelscope_distribution.py
+
   mcp-sdk-v2-spike:
     name: MCP Python SDK v2 C0.1 spike (isolated)
     runs-on: ubuntu-latest

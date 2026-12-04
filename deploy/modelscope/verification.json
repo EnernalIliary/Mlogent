@@ -1,0 +1,51 @@
+{
+  "schema": "mlogent-modelscope-verification/v1",
+  "checked_at": "2026-12-04",
+  "platform": "ModelScope MCP Plaza",
+  "live_creation_page": {
+    "url": "https://modelscope.cn",
+    "result": "BLOCKED",
+    "tested_urls": [
+      "https://modelscope.cn",
+      "https://modelscope.cn/mcp/servers"
+    ],
+    "detail": "The selected Cloud environment's enforced network policy does not include modelscope.cn and its proxy rejected the root site and /mcp/servers with HTTP 403. The current create form and its supported modes/authentication fields could not be inspected."
+  },
+  "third_party_remote_streamable_http": "UNVERIFIED",
+  "third_party_stdio_listing": "UNVERIFIED",
+  "hosted_user_oauth_delegation": "UNVERIFIED_AND_BLOCKED_FOR_IMPLEMENTATION",
+  "hosted_block_reason": "An adapter must preserve the per-user OAuth subject and Mlogent ACL profile. A static or maintainer-shared credential cannot meet this requirement; no verified delegation contract was available.",
+  "website": {
+    "url": "https://mcp.iliary.life/",
+    "landing_site_source_in_this_repository": false,
+    "oauth_consent_source_in_this_repository": true,
+    "mcp_apps_source_in_this_repository": true,
+    "mcp_apps_source_location": "tools/mlogent/mcp/ui/",
+    "source_files_found": [
+      "tools/mlog_oauth.py",
+      "tools/mlog_mcp_http_profiles.py",
+      "tools/mlogent/mcp/ui/signature.html",
+      "tools/mlogent/mcp/ui/dashboard.html"
+    ],
+    "source_summary": "The MCP Apps use parent.postMessage and ui/initialize; the OAuth consent page is generated dynamically. Neither is the general landing-site frontend. No landing-site entry point or frontend build configuration is present in this checkout.",
+    "related_public_ops_repository": "https://github.com/IliaryLS/Mlogent-Ops",
+    "related_ops_repository_has_website_frontend": false,
+    "live_site_access": "BLOCKED_BY_CLOUD_PROXY_HTTP_403"
+  },
+  "evidence": [
+    {
+      "url": "https://github.com/modelscope/modelscope-mcp-server",
+      "observation": "Official ModelScope server README links a hosted project page in MCP Plaza and documents that server's local stdio and HTTP transports. The repository description marks this server deprecated; the README does not define current third-party publisher-form authentication semantics."
+    },
+    {
+      "url": "https://github.com/modelscope/mcp-central",
+      "observation": "Official repository describes a collection of MCP servers; it does not document the current third-party publisher form or per-user OAuth delegation."
+    },
+    {
+      "url": "https://github.com/IliaryLS/Mlogent/blob/main/docs/MCP%E9%83%A8%E7%BD%B2.md",
+      "observation": "Mlogent deployment guide documents the existing remote endpoint, OAuth 2.1 authorization-code flow with PKCE S256, dynamic client registration, and per-user profile resolution."
+    }
+  ],
+  "playground_status": "BLOCKED_UNTIL_GENERAL_LANDING_SITE_SOURCE_PATH_IS_AVAILABLE",
+  "safe_next_step": "Obtain the existing public website source path and current ModelScope creation-page evidence, then update this verification record before implementing the integration."
+}
