@@ -120,7 +120,8 @@ def load(root: str = DEFAULT_KNOWLEDGE, *, include_docs: bool = False) -> list[d
                     continue
                 full = os.path.join(dirpath, name)
                 rel = prefix + os.path.relpath(full, base).replace("\\", "/")
-                text = open(full, encoding="utf-8", errors="replace").read()
+                with open(full, encoding="utf-8", errors="replace") as source_file:
+                    text = source_file.read()
                 for sec in _sections(rel, text):
                     docs.append(sec)
     _MEMO[(root, include_docs, stamp)] = docs

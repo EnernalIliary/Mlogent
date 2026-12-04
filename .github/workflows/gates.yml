@@ -110,3 +110,24 @@ jobs:
 
       - name: Knowledge Runtime regressions (24 tests)
         run: python tests/kbruntime/run_kb_runtime_tests.py
+
+      - name: MCP knowledge Search → Read regressions
+        run: python tests/kbruntime/test_mcp_knowledge_access.py
+
+  mcp-sdk-v2-spike:
+    name: MCP Python SDK v2 C0.1 spike (isolated)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tests/kbruntime/mcp_sdk_v2_spike.lock
+
+      - name: Install isolated, hash-pinned SDK spike dependencies
+        run: python -m pip install --disable-pip-version-check --require-hashes -r tests/kbruntime/mcp_sdk_v2_spike.lock
+
+      - name: Exercise MCP SDK v2 transports, compatibility and Search → Read
+        run: python tests/kbruntime/test_mcp_sdk_v2_spike.py

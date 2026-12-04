@@ -1,5 +1,33 @@
 """Knowledge retrieval and simulator capability queries for MCP."""
 
+from __future__ import annotations
+
+from collections import OrderedDict
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
+import re
+import secrets
+import sqlite3
+import subprocess
+import threading
+import time
+
+_EVIDENCE_REFS: OrderedDict[str, dict] = OrderedDict()
+_EVIDENCE_REFS_LOCK = threading.Lock()
+_EVIDENCE_REF_TTL_SECONDS = 30 * 60
+_EVIDENCE_REF_LIMIT = 256
+_COMPACT_BUDGET_DEFAULT = 8192
+_COMPACT_BUDGET_MAX = 32768
+_READ_LINE_LIMIT = 120
+_READ_BYTE_LIMIT = 32768
+_READ_BYTE_DEFAULT = 4096
+
+
+def _json_bytes(value) -> int:
+    # Match the encoding used in mlog_mcp.handle's content.text.
+    return len(json.dumps(value, ensure_ascii=False).encode("utf-8"))
+
 def fidelity(args):
     import fidelity as _fid
     action = args.get("action") or "list"
@@ -32,7 +60,7 @@ def fidelity(args):
                              for r in rows]}
 
 
-def knowledge(args):
+def _knowledge_legacy(args):
     """Use exact structured facts first, then the unified knowledge retriever."""
     import json
     from pathlib import Path
@@ -137,5 +165,626 @@ def knowledge(args):
             "terminology_policy": "Use zh_CN for vanilla prose; preserve IDs in code. "
                                   "Aliases are search aids, not official translations. "
                                   "Mod content needs its own matching locale bundle."}
+
+
+def _git_identity(root: Path) -> tuple[str, bool]:
+    try:
+        revision = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"],
+                                  check=True, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace").stdout.strip()
+        dirty = bool(subprocess.run(["git", "-C", str(root), "status", "--porcelain"],
+                                    check=True, capture_output=True, text=True,
+                                    encoding="utf-8", errors="replace").stdout.strip())
+        return revision, dirty
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown", True
+
+
+def _manifest_sha256(records: list[tuple[str, str]]) -> str:
+    payload = "\n".join(f"{path} {digest}" for path, digest in sorted(records))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _safe_source_path(path: Path, roots: list[Path]) -> Path | None:
+    raw = path.absolute()
+    if any(part.is_symlink() for part in (raw, *raw.parents)):
+        return None
+    try:
+        resolved = path.resolve(strict=True)
+    except OSError:
+        return None
+    allowed_roots = [root.resolve() for root in roots]
+    if not any(resolved == root or root in resolved.parents for root in allowed_roots):
+        return None
+    return resolved
+
+
+def _knowledge_snapshot() -> dict:
+    """Return the same source manifest identity recorded by the KB builder."""
+    import kb
+
+    records = []
+    allowed_paths = {}
+    roots = [kb.ROOT, kb.KNOWLEDGE_DIR]
+    for path, _kind in kb._corpus():
+        safe_path = _safe_source_path(path, roots)
+        if safe_path is None:
+            continue
+        rel = kb._rel(safe_path)
+        allowed_paths[rel] = safe_path
+        records.append((rel, hashlib.sha256(safe_path.read_bytes()).hexdigest()))
+    index_path = kb.KNOWLEDGE_DIR / "index.json"
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    for entry in index.get("data", []):
+        rel = entry.get("path")
+        path = kb.ROOT / rel if isinstance(rel, str) else None
+        safe_path = _safe_source_path(path, roots) if path is not None else None
+        if safe_path is not None and safe_path.is_file():
+            allowed_paths[rel] = safe_path
+            records.append((rel, hashlib.sha256(safe_path.read_bytes()).hexdigest()))
+    revision, dirty = _git_identity(kb.ROOT)
+    corpus_sha = _manifest_sha256(records)
+    index_info = {"state": "missing", "corpus_sha256": None,
+                  "source_revision": None, "schema_version": None,
+                  "chunker_version": None}
+    if kb.DB_PATH.is_file():
+        try:
+            uri = kb.DB_PATH.resolve().as_uri() + "?mode=ro"
+            with sqlite3.connect(uri, uri=True, timeout=1) as conn:
+                meta = dict(conn.execute("SELECT key, value FROM index_meta"))
+            index_info = {
+                "state": "available" if meta.get("corpus_manifest_sha256") == corpus_sha else "stale",
+                "corpus_sha256": meta.get("corpus_manifest_sha256"),
+                "source_revision": meta.get("source_revision"),
+                "schema_version": meta.get("schema_version"),
+                "chunker_version": meta.get("chunker_version"),
+                "embedding_model": meta.get("embedding_model"),
+                "embedding_dimensions": meta.get("embedding_dimensions"),
+                "source_worktree_dirty": meta.get("source_worktree_dirty"),
+            }
+        except (OSError, sqlite3.Error, ValueError):
+            index_info = {"state": "invalid", "corpus_sha256": None,
+                          "source_revision": None, "schema_version": None,
+                          "chunker_version": None, "embedding_model": None,
+                          "embedding_dimensions": None, "source_worktree_dirty": None}
+    return {"scope": "knowledge", "corpus_sha256": corpus_sha,
+            "source_revision": revision, "source_worktree_dirty": dirty,
+            "index": index_info, "_allowed_paths": allowed_paths}
+
+
+def _code_snapshot() -> tuple[dict, dict[str, Path]]:
+    import kb
+    import repo_index
+
+    root = kb.ROOT.resolve()
+    files = {}
+    records = []
+    for path in repo_index._files(root):
+        safe_path = _safe_source_path(path, [root])
+        if safe_path is None:
+            continue
+        rel = safe_path.relative_to(root).as_posix()
+        files[rel] = safe_path
+        records.append((rel, hashlib.sha256(safe_path.read_bytes()).hexdigest()))
+    revision, dirty = _git_identity(root)
+    return ({"scope": "repo_python_ast", "corpus_sha256": _manifest_sha256(records),
+             "source_revision": revision, "source_worktree_dirty": dirty,
+             "index": {"state": "available", "kind": "python-ast",
+                       "version": "repo-index-ast/v1"}}, files)
+
+
+def _keyword_snapshot(kind: str) -> tuple[dict, dict[str, Path]]:
+    """Identify the exact Markdown source set used by the existing fallback."""
+    import kb_grep
+
+    include_docs = kind == "all"
+    allowed = {}
+    for section in kb_grep.load(include_docs=include_docs):
+        rel = section.get("path")
+        if not isinstance(rel, str):
+            continue
+        if rel.startswith("knowledge/"):
+            path = Path(kb_grep.DEFAULT_KNOWLEDGE) / rel[len("knowledge/"):]
+            roots = [Path(kb_grep.DEFAULT_KNOWLEDGE)]
+        elif include_docs and rel.startswith("docs/"):
+            path = Path(kb_grep.ROOT) / rel
+            roots = [Path(kb_grep.ROOT) / "docs"]
+        else:
+            continue
+        safe_path = _safe_source_path(path, roots)
+        if safe_path is not None and safe_path.is_file():
+            allowed[rel] = safe_path
+    records = [(rel, hashlib.sha256(path.read_bytes()).hexdigest())
+               for rel, path in allowed.items()]
+    scope = "keyword_all" if include_docs else "keyword_knowledge"
+    return ({"scope": scope, "corpus_sha256": _manifest_sha256(records)}, allowed)
+
+
+def _trusted_path(path_text: str, *, scope: str,
+                  allowed_paths: dict[str, Path] | None = None) -> Path:
+    """Resolve a reference only through the current explicit corpus allowlist."""
+    import kb
+
+    rel = PurePosixPath(path_text)
+    if (not path_text or "\\" in path_text or rel.is_absolute()
+            or any(part in ("", ".", "..") for part in rel.parts)):
+        raise ValueError("invalid_path")
+    if scope == "repo_python_ast":
+        if allowed_paths is None:
+            _snapshot, allowed = _code_snapshot()
+        else:
+            allowed = allowed_paths
+        candidate = allowed.get(path_text)
+        roots = [kb.ROOT.resolve()]
+    elif scope == "knowledge":
+        if allowed_paths is None:
+            allowed = {kb._rel(path): path for path, _kind in kb._corpus()}
+            try:
+                index = json.loads((kb.KNOWLEDGE_DIR / "index.json").read_text(encoding="utf-8"))
+                for item in index.get("data", []):
+                    rel = item.get("path")
+                    if isinstance(rel, str):
+                        data_path = kb.ROOT / rel
+                        if data_path.is_file():
+                            allowed[rel] = data_path
+            except (OSError, ValueError):
+                pass
+        else:
+            allowed = allowed_paths
+        candidate = allowed.get(path_text)
+        roots = [kb.ROOT.resolve(), kb.KNOWLEDGE_DIR.resolve()]
+    elif scope in ("keyword_knowledge", "keyword_all"):
+        if allowed_paths is None:
+            _snapshot, allowed = _keyword_snapshot("all" if scope == "keyword_all" else "knowledge")
+        else:
+            allowed = allowed_paths
+        candidate = allowed.get(path_text)
+        import kb_grep
+        roots = [Path(kb_grep.DEFAULT_KNOWLEDGE).resolve()]
+        if scope == "keyword_all":
+            roots.append((Path(kb_grep.ROOT) / "docs").resolve())
+    else:
+        raise ValueError("invalid_reference_scope")
+    if candidate is None or not candidate.is_file():
+        raise ValueError("reference_expired")
+    # Reject a symlink at any component, including a configured knowledge root
+    # that resolves outside its declared base.
+    raw = candidate.absolute()
+    if any(part.is_symlink() for part in (raw, *raw.parents)):
+        raise ValueError("invalid_path")
+    resolved = candidate.resolve(strict=True)
+    if not any(resolved == root or root in resolved.parents for root in roots):
+        raise ValueError("invalid_path")
+    return resolved
+
+
+def _issue_reference(*, path: str, scope: str, snapshot: dict,
+                     content_sha256: str, start: int | None = None,
+                     end: int | None = None, selector: str | None = None,
+                     allowed_paths: dict[str, Path] | None = None,
+                     trusted_path: Path | None = None) -> str | None:
+    try:
+        trusted = trusted_path or _trusted_path(path, scope=scope, allowed_paths=allowed_paths)
+        actual = content_sha256
+    except (OSError, ValueError):
+        return None
+    if actual != content_sha256:
+        return None
+    ref = "ev1_" + secrets.token_urlsafe(24)
+    entry = {"scope": scope, "path": path, "content_sha256": actual,
+             "snapshot": snapshot, "start": start, "end": end,
+             "selector": selector, "issued_at": time.monotonic()}
+    with _EVIDENCE_REFS_LOCK:
+        now = time.monotonic()
+        for old_ref, old_entry in list(_EVIDENCE_REFS.items()):
+            if now - old_entry["issued_at"] > _EVIDENCE_REF_TTL_SECONDS:
+                _EVIDENCE_REFS.pop(old_ref, None)
+        while len(_EVIDENCE_REFS) >= _EVIDENCE_REF_LIMIT:
+            _EVIDENCE_REFS.popitem(last=False)
+        _EVIDENCE_REFS[ref] = entry
+    return ref
+
+
+def _lookup_reference(ref: str) -> dict | None:
+    with _EVIDENCE_REFS_LOCK:
+        entry = _EVIDENCE_REFS.get(ref)
+        if entry is None:
+            return None
+        if time.monotonic() - entry["issued_at"] > _EVIDENCE_REF_TTL_SECONDS:
+            _EVIDENCE_REFS.pop(ref, None)
+            return None
+        _EVIDENCE_REFS.move_to_end(ref)
+        return dict(entry)
+
+
+def _selector_value(selector: str | None) -> str | None:
+    if selector is None:
+        return None
+    match = re.fullmatch(r"id=([A-Za-z0-9_.-]{1,128})", selector)
+    if not match:
+        raise ValueError("invalid_selector")
+    return match.group(1)
+
+
+def _read_reference(args: dict) -> dict:
+    allowed = {"action", "response_mode", "evidence_ref", "start_line", "end_line", "max_bytes"}
+    if set(args) - allowed:
+        return {"schema": "mlog-kb-read/v1", "action": "read", "status": "error",
+                "error": {"code": "invalid_request", "message": "read accepts only an evidence_ref and a bounded line window."}}
+    ref = args.get("evidence_ref")
+    if not isinstance(ref, str) or not re.fullmatch(r"ev1_[A-Za-z0-9_-]{24,40}", ref):
+        return {"schema": "mlog-kb-read/v1", "action": "read", "status": "error",
+                "error": {"code": "reference_expired", "message": "Evidence reference is unknown or expired; search again."}}
+    entry = _lookup_reference(ref)
+    if entry is None:
+        return {"schema": "mlog-kb-read/v1", "action": "read", "status": "error",
+                "error": {"code": "reference_expired", "message": "Evidence reference is unknown or expired; search again."}}
+    max_bytes = args.get("max_bytes", _READ_BYTE_DEFAULT)
+    if type(max_bytes) is not int or not 1024 <= max_bytes <= _READ_BYTE_LIMIT:
+        return {"schema": "mlog-kb-read/v1", "action": "read", "status": "error",
+                "error": {"code": "invalid_budget", "message": "max_bytes must be an integer from 1024 to 32768."}}
+    start, end = args.get("start_line"), args.get("end_line")
+    if (start is None) != (end is None):
+        return {"schema": "mlog-kb-read/v1", "action": "read", "status": "error",
+                "error": {"code": "invalid_range", "message": "start_line and end_line must be supplied together."}}
+    selector = entry.get("selector")
+    if selector and (start is not None or end is not None):
+        return {"schema": "mlog-kb-read/v1", "action": "read", "status": "error",
+                "error": {"code": "invalid_range", "message": "Structured records use their selector and have no physical line range."}}
+    if not selector:
+        if start is None:
+            start = entry.get("start") or 1
+            end = min(entry.get("end") or start, start + _READ_LINE_LIMIT - 1)
+        if (type(start) is not int or type(end) is not int or start < 1 or end < start
+                or end - start + 1 > _READ_LINE_LIMIT):
+            return {"schema": "mlog-kb-read/v1", "action": "read", "status": "error",
+                    "error": {"code": "invalid_range", "message": "Line range must be positive and contain at most 120 lines."}}
+    try:
+        if entry["scope"] == "knowledge":
+            live = _knowledge_snapshot()
+            allowed_paths = live.pop("_allowed_paths", None)
+        elif entry["scope"] in ("keyword_knowledge", "keyword_all"):
+            live = _knowledge_snapshot()
+            _active_paths = live.pop("_allowed_paths", None)
+            retrieval, allowed_paths = _keyword_snapshot(
+                "all" if entry["scope"] == "keyword_all" else "knowledge")
+            live["retrieval_corpus"] = retrieval
+        else:
+            live, allowed_paths = _code_snapshot()
+        if (live.get("corpus_sha256") != entry["snapshot"].get("corpus_sha256")
+                or live.get("source_revision") != entry["snapshot"].get("source_revision")
+                or live.get("source_worktree_dirty") != entry["snapshot"].get("source_worktree_dirty")
+                or live.get("index") != entry["snapshot"].get("index")):
+            return {"schema": "mlog-kb-read/v1", "action": "read", "status": "error",
+                    "error": {"code": "stale_evidence", "message": "Knowledge source or index changed; run Search again."}}
+        path = _trusted_path(entry["path"], scope=entry["scope"],
+                             allowed_paths=allowed_paths)
+        raw = path.read_bytes()
+        file_sha = hashlib.sha256(raw).hexdigest()
+        if file_sha != entry["content_sha256"]:
+            return {"schema": "mlog-kb-read/v1", "action": "read", "status": "error",
+                    "error": {"code": "stale_evidence", "message": "Evidence source changed; run Search again."}}
+        source = raw.decode("utf-8-sig")
+        base = {"schema": "mlog-kb-read/v1", "action": "read", "status": "ok",
+                "evidence_ref": ref, "path": entry["path"],
+                "content_sha256": file_sha, "corpus_sha256": live["corpus_sha256"],
+                "source_revision": live["source_revision"], "mode": entry["scope"]}
+        if selector:
+            wanted = _selector_value(selector)
+            data = json.loads(source)
+            rows = data if isinstance(data, list) else [data]
+            matches = [row for row in rows if isinstance(row, dict) and str(row.get("id")) == wanted]
+            if len(matches) != 1:
+                return {"schema": "mlog-kb-read/v1", "action": "read", "status": "error",
+                        "error": {"code": "stale_evidence", "message": "Structured record no longer matches; run Search again."}}
+            record_bytes = json.dumps(matches[0], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            out = {**base, "selector": selector, "line_range": None,
+                   "record_sha256": hashlib.sha256(record_bytes).hexdigest(), "record": matches[0],
+                   "response_bytes": 0, "budget_bytes": max_bytes, "truncated": False}
+            for _ in range(3):
+                size = _json_bytes(out)
+                if out["response_bytes"] == size:
+                    break
+                out["response_bytes"] = size
+            if out["response_bytes"] > max_bytes:
+                return {"schema": "mlog-kb-read/v1", "action": "read", "status": "error",
+                        "error": {"code": "record_exceeds_budget", "message": "Structured record exceeds max_bytes; the record cannot be split safely."}}
+            return out
+        lines = source.splitlines()
+        if start > len(lines) or end > len(lines):
+            return {"schema": "mlog-kb-read/v1", "action": "read", "status": "error",
+                    "error": {"code": "invalid_range", "message": "Line range exceeds the source file."}}
+        selected = lines[start - 1:end]
+        body_lines = []
+        next_line = None
+        for line_no, line in enumerate(selected, start):
+            trial = "\n".join(body_lines + [line])
+            response = {**base, "line_range": {"start": start, "end": line_no, "unit": "source_line"},
+                        "text": trial, "budget_bytes": max_bytes, "response_bytes": 0,
+                        "truncated": False, "next_start_line": None}
+            if _json_bytes(response) > max_bytes:
+                next_line = line_no
+                if not body_lines:
+                    return {"schema": "mlog-kb-read/v1", "action": "read", "status": "error",
+                            "error": {"code": "line_exceeds_budget", "message": "A source line exceeds max_bytes; increase the bound."}}
+                break
+            body_lines.append(line)
+        actual_end = start + len(body_lines) - 1
+        text_value = "\n".join(body_lines)
+        out = {**base, "line_range": {"start": start, "end": actual_end, "unit": "source_line"},
+               "text": text_value, "budget_bytes": max_bytes,
+               "truncated": next_line is not None or actual_end < end,
+               "next_start_line": next_line if next_line is not None else (actual_end + 1 if actual_end < end else None),
+               "response_bytes": 0}
+        for _ in range(3):
+            size = _json_bytes(out)
+            if out["response_bytes"] == size:
+                break
+            out["response_bytes"] = size
+        return out
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+        code = str(exc) if str(exc) in {"invalid_path", "invalid_selector", "reference_expired"} else "read_error"
+        return {"schema": "mlog-kb-read/v1", "action": "read", "status": "error",
+                "error": {"code": code, "message": "Evidence could not be read safely; run Search again."}}
+
+
+def _compact_terms(result: dict) -> list[dict]:
+    values = []
+    for item in result.get("official_terms", []):
+        if not isinstance(item, dict):
+            continue
+        row = {key: item[key] for key in ("id", "zh_CN") if item.get(key) is not None}
+        if row:
+            values.append(row)
+    return values
+
+
+def _compact_hit(hit: dict, *, scope: str, snapshot: dict, rank: int,
+                 allowed_paths: dict[str, Path]) -> dict:
+    path = str(hit.get("path") or "")
+    start, end = hit.get("start"), hit.get("end")
+    if type(start) is not int or type(end) is not int or start < 1 or end < start:
+        start = end = None
+    try:
+        trusted = _trusted_path(path, scope=scope, allowed_paths=allowed_paths)
+        digest = hashlib.sha256(trusted.read_bytes()).hexdigest()
+    except (OSError, ValueError):
+        digest = None
+    indexed_hash = hit.get("content_hash")
+    if indexed_hash and digest != indexed_hash:
+        digest = None
+    evidence_ref = (_issue_reference(path=path, scope=scope, snapshot=snapshot,
+                                     content_sha256=digest, start=start, end=end,
+                                     allowed_paths=allowed_paths, trusted_path=trusted)
+                    if digest else None)
+    excerpt = hit.get("text") or hit.get("snippet") or ""
+    excerpt = " ".join(str(excerpt).split())
+    if len(excerpt) > 120:
+        excerpt = excerpt[:119] + "…"
+    game_version = hit.get("game_version", hit.get("ver"))
+    item = {"rank": rank, "title": hit.get("title") or hit.get("heading"),
+            "document_id": hit.get("document_id"), "path": path,
+            "line_range": ({"start": start, "end": end, "unit": "source_line"}
+                           if start is not None else None),
+            "content_sha256": digest, "game_version": game_version,
+            "domain": hit.get("domain"), "status": hit.get("status"),
+            "evidence_ref": evidence_ref,
+            "excerpt": excerpt,
+            "score": hit.get("score"),
+            "score_semantics": "ranking_only_not_confidence"}
+    if hit.get("sim") is not None:
+        item["similarity"] = hit["sim"]
+        item["similarity_semantics"] = "cosine_similarity_not_confidence"
+    return {key: value for key, value in item.items() if value is not None}
+
+
+def _structured_compact(result: dict, snapshot: dict,
+                        allowed_paths: dict[str, Path]) -> dict:
+    snapshot = {key: value for key, value in snapshot.items() if key != "_allowed_paths"}
+    out = {"schema": "mlog-kb-compact/v1", "action": "search", "mode": "structured",
+           "status": result.get("status", "ok"), "structured": result,
+           "snapshot": snapshot, "hits": [], "official_terms": [], "truncated": False}
+    source = result.get("source")
+    if isinstance(source, str):
+        path_text, separator, selector = source.partition("#")
+        if separator and _selector_value(selector):
+            try:
+                file_path = _trusted_path(path_text, scope="knowledge",
+                                          allowed_paths=allowed_paths)
+                digest = hashlib.sha256(file_path.read_bytes()).hexdigest()
+                ref = _issue_reference(path=path_text, scope="knowledge", snapshot=snapshot,
+                                       content_sha256=digest, selector=selector,
+                                       allowed_paths=allowed_paths, trusted_path=file_path)
+            except (OSError, ValueError):
+                ref = None
+            out["citation"] = {"path": path_text, "selector": selector,
+                               "line_range": None, "content_sha256": digest if ref else None,
+                               "game_version": result.get("game_version", result.get("version")),
+                               "evidence_ref": ref}
+    return out
+
+
+def _code_search(args: dict, response_mode: str) -> dict:
+    import kb
+    import repo_index
+
+    query = args.get("query")
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError("query is required")
+    if any(args.get(key) is not None for key in ("version", "domain", "status")) or args.get("rerank"):
+        raise ValueError("kind=code supports only query and k filters")
+    k = args.get("k", 3 if response_mode == "compact" else 6)
+    if type(k) is not int or not 1 <= k <= 50:
+        raise ValueError("k must be an integer from 1 to 50 for kind=code")
+    offset = args.get("offset", 0)
+    if response_mode == "compact" and (type(offset) is not int or not 0 <= offset <= 20):
+        raise ValueError("offset must be an integer from 0 to 20")
+    snapshot, files = _code_snapshot()
+    fetch_k = min(50, k + offset) if response_mode == "compact" else k
+    hits = repo_index.search(query, k=fetch_k, root=kb.ROOT)
+    if response_mode != "compact":
+        return {"count": len(hits), "mode": "repo_ast", "status": "ok" if hits else "no_hits",
+                "note": "Tracked Python AST symbols only; no Mindcode/mlog call graph is implied.",
+                "hits": hits}
+    page = hits[offset:offset + k]
+    compact = [_compact_hit(hit, scope="repo_python_ast", snapshot=snapshot, rank=offset + i,
+                            allowed_paths=files)
+               for i, hit in enumerate(page, 1)]
+    base = {"schema": "mlog-kb-compact/v1", "action": "search", "mode": "repo_ast",
+            "status": "ok" if page else "no_hits", "degraded": False,
+            "snapshot": snapshot, "hits": compact, "official_terms": [],
+            "truncation": {"hits_omitted": 0, "official_terms_omitted": 0,
+                           "next_offset": None},
+            "budget": {"limit_bytes": _budget(args), "response_bytes": 0,
+                       "token_estimate": {"method": "ceil(UTF-8 bytes / 3), heuristic only", "value": 0}}}
+    return _fit_budget(base, len(compact), {**args, "offset": offset})
+
+
+def _budget(args: dict) -> int:
+    budget = args.get("budget_bytes", _COMPACT_BUDGET_DEFAULT)
+    if type(budget) is not int or not 1024 <= budget <= _COMPACT_BUDGET_MAX:
+        raise ValueError("budget_bytes must be an integer from 1024 to 32768")
+    return budget
+
+
+def _fit_budget(result: dict, total_hits: int, args: dict) -> dict:
+    budget = result["budget"]["limit_bytes"]
+    requested_offset = args.get("offset", 0)
+    if type(requested_offset) is not int or not 0 <= requested_offset <= 20:
+        raise ValueError("offset must be an integer from 0 to 20")
+    hits = result["hits"]
+    terms = result.get("official_terms", [])
+    original_terms = list(terms)
+    result["offset"] = requested_offset
+    result["truncated"] = False
+    result["truncation"] = {"hits_omitted": 0, "official_terms_omitted": 0,
+                            "next_offset": None}
+
+    def measure() -> int:
+        for _ in range(4):
+            size = _json_bytes(result)
+            if result["budget"]["response_bytes"] == size:
+                return size
+            result["budget"]["response_bytes"] = size
+            result["budget"]["token_estimate"]["value"] = (size + 2) // 3
+        return _json_bytes(result)
+
+    while measure() > budget and result["hits"]:
+        result["hits"].pop()
+        result["truncated"] = True
+    while measure() > budget and result["official_terms"]:
+        result["official_terms"].pop()
+        result["truncated"] = True
+    if measure() > budget:
+        error = {"schema": result["schema"], "action": "search", "mode": result["mode"],
+                 "status": "error", "error": {"code": "budget_too_small",
+                                                 "message": "Result metadata exceeds budget_bytes."},
+                 "budget": {"limit_bytes": budget, "response_bytes": 0}}
+        error["budget"]["response_bytes"] = _json_bytes(error)
+        return error
+    omitted = max(0, total_hits - len(result["hits"]))
+    terms_omitted = len(original_terms) - len(result["official_terms"])
+    result["truncation"] = {"hits_omitted": omitted,
+                            "official_terms_omitted": terms_omitted,
+                            "next_offset": (requested_offset + len(result["hits"])
+                                            if omitted else None)}
+    if omitted or terms_omitted:
+        result["truncated"] = True
+    final_size = measure()
+    # The last bookkeeping fields are also included in the hard byte budget.
+    while final_size > budget and result["hits"]:
+        result["hits"].pop()
+        omitted = max(0, total_hits - len(result["hits"]))
+        result["truncation"]["hits_omitted"] = omitted
+        result["truncation"]["next_offset"] = requested_offset + len(result["hits"])
+        result["truncated"] = True
+        final_size = measure()
+    return result
+
+
+def _compact_search(args: dict) -> dict:
+    kind = args.get("kind", "knowledge")
+    if kind not in ("knowledge", "all"):
+        raise ValueError("compact search kind must be knowledge, all or code")
+    snapshot = _knowledge_snapshot()
+    allowed_paths = snapshot.pop("_allowed_paths", {})
+    index_state = snapshot["index"]["state"]
+    if index_state == "stale":
+        return {"schema": "mlog-kb-compact/v1", "action": "search", "mode": "unavailable",
+                "status": "stale_index", "degraded": True, "snapshot": snapshot,
+                "hits": [], "official_terms": [], "truncated": False,
+                "error": {"code": "stale_index", "message": "Active index corpus does not match current sources; rebuild or publish a matching index."}}
+    if index_state == "invalid":
+        return {"schema": "mlog-kb-compact/v1", "action": "search", "mode": "unavailable",
+                "status": "index_error", "degraded": True, "snapshot": snapshot,
+                "hits": [], "official_terms": [], "truncated": False,
+                "error": {"code": "index_error", "message": "Active index metadata cannot be read safely."}}
+    requested_offset = args.get("offset", 0)
+    if type(requested_offset) is not int or not 0 <= requested_offset <= 20:
+        raise ValueError("offset must be an integer from 0 to 20")
+    k = args.get("k", 3)
+    if type(k) is not int or not 1 <= k <= 20:
+        raise ValueError("k must be an integer from 1 to 20")
+    fetch_args = dict(args)
+    fetch_args["k"] = min(20, k + requested_offset)
+    result = _knowledge_legacy(fetch_args)
+    if result.get("mode") == "structured":
+        structured = _structured_compact(result, snapshot, allowed_paths)
+        structured["budget"] = {"limit_bytes": _budget(args), "response_bytes": 0,
+                                "token_estimate": {"method": "ceil(UTF-8 bytes / 3), heuristic only", "value": 0}}
+        structured["truncation"] = {"hits_omitted": 0, "official_terms_omitted": 0,
+                                    "next_offset": None}
+        return _fit_budget(structured, 0, {**args, "offset": requested_offset})
+    mode = result.get("mode", "keyword")
+    hit_scope = "knowledge"
+    if mode == "keyword":
+        retrieval, allowed_paths = _keyword_snapshot(kind)
+        snapshot["retrieval_corpus"] = retrieval
+        hit_scope = retrieval["scope"]
+    raw_hits = result.get("hits", [])[requested_offset:requested_offset + k]
+    compact = []
+    for i, hit in enumerate(raw_hits, 1):
+        item = _compact_hit(hit, scope=hit_scope, snapshot=snapshot,
+                            rank=requested_offset + i, allowed_paths=allowed_paths)
+        if item.get("evidence_ref"):
+            compact.append(item)
+    unavailable_hits = len(raw_hits) - len(compact)
+    degradation_reason = ("index_missing" if index_state == "missing" else
+                          "embedding_runtime_unavailable" if mode == "sparse" else
+                          "lexical_fallback" if mode == "keyword" else None)
+    degraded = degradation_reason is not None
+    status = ("ok" if compact else "no_evidence_ref" if raw_hits else "no_hits")
+    base = {"schema": "mlog-kb-compact/v1", "action": "search", "mode": mode,
+            "status": status, "degraded": degraded,
+            "degradation_reason": degradation_reason,
+            "snapshot": snapshot,
+            "hits": compact, "unavailable_hits": unavailable_hits,
+            "official_terms": _compact_terms(result),
+            "terminology_source": result.get("terminology_source"),
+            "score_semantics": ("RRF rank; not calibrated confidence" if mode in ("hybrid", "sparse")
+                                else "lexical rank; not calibrated confidence"),
+            "truncation": {"hits_omitted": 0, "official_terms_omitted": 0,
+                           "next_offset": None},
+            "budget": {"limit_bytes": _budget(args), "response_bytes": 0,
+                       "token_estimate": {"method": "ceil(UTF-8 bytes / 3), heuristic only", "value": 0}}}
+    base = {key: value for key, value in base.items() if value is not None}
+    return _fit_budget(base, len(compact), {**args, "offset": requested_offset})
+
+
+def knowledge(args):
+    """Backward-compatible mlog_kb plus opt-in compact Search → Read access."""
+    action = args.get("action", "search")
+    response_mode = args.get("response_mode", "full")
+    if action == "read":
+        return _read_reference(args)
+    if action != "search":
+        raise ValueError("action must be search or read")
+    if response_mode not in ("full", "compact"):
+        raise ValueError("response_mode must be full or compact")
+    if args.get("kind") == "code":
+        return _code_search(args, response_mode)
+    if response_mode == "compact":
+        return _compact_search(args)
+    return _knowledge_legacy(args)
 
 

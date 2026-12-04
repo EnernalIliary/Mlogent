@@ -29,6 +29,7 @@ import sys
 import contextlib
 import threading
 import traceback
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -500,22 +501,38 @@ TOOLS = [
         "description": "Search versioned Mindustry knowledge. Exact numeric facts are "
                        "looked up from structured data first; other questions use the "
                        "available hybrid dense + FTS retriever, with a lexical fallback "
-                       "when the local index or embedding runtime is unavailable. Results "
-                       "include source paths, versions and evidence metadata when available.",
+                       "when the local index or embedding runtime is unavailable. Existing "
+                       "full responses remain the default. Opt in to response_mode=compact "
+                       "for bounded evidence references and action=read for a verified "
+                       "source window. kind=code searches tracked Python AST symbols only.",
         "inputSchema": {
             "type": "object",
             "properties": {
+                "action": {"type": "string", "enum": ["search", "read"], "default": "search"},
+                "response_mode": {"type": "string", "enum": ["full", "compact"],
+                                  "default": "full", "description": "compact is opt-in; the legacy full response remains the default"},
                 "query": {"type": "string", "description": "what to look for"},
-                "k": {"type": "integer", "description": "hits, default 6"},
-                "kind": {"type": "string", "enum": ["knowledge", "all"],
+                "k": {"type": "integer", "description": "hits, default 6 for full and 3 for compact"},
+                "kind": {"type": "string", "enum": ["knowledge", "all", "code"],
                          "description": "knowledge = articles only (default); "
-                                        "all = also reviewed technical docs"},
+                                        "all = also reviewed technical docs; code = tracked Python AST symbols"},
                 "version": {"type": "string", "description": "optional Mindustry version filter, e.g. v160.7"},
                 "domain": {"type": "string", "description": "optional knowledge domain filter"},
                 "status": {"type": "string", "description": "optional document status filter"},
                 "rerank": {"type": "boolean", "description": "optional Cross Encoder rerank (requires the cached model)"},
+                "budget_bytes": {"type": "integer", "minimum": 1024, "maximum": 32768,
+                                 "default": 8192, "description": "complete compact result budget, including metadata and official terms"},
+                "offset": {"type": "integer", "minimum": 0, "maximum": 20,
+                           "description": "compact result page offset, used after a visible budget truncation"},
+                "evidence_ref": {"type": "string", "description": "opaque reference issued by compact Search; never a path"},
+                "start_line": {"type": "integer", "minimum": 1, "description": "first physical source line for action=read"},
+                "end_line": {"type": "integer", "minimum": 1, "description": "last physical source line for action=read; at most 120 lines"},
+                "max_bytes": {"type": "integer", "minimum": 1024, "maximum": 32768,
+                              "default": 4096, "description": "complete Read result budget, capped at 32 KiB"},
             },
-            "required": ["query"],
+            "if": {"required": ["action"], "properties": {"action": {"const": "read"}}},
+            "then": {"required": ["evidence_ref"]},
+            "else": {"required": ["query"]},
         },
     },
     {
@@ -865,6 +882,28 @@ def _reply(rid, result=None, error=None, *, sink=None):
     return msg
 
 
+def _log_kb_metrics(out, response_text, elapsed_ms, error_class=None):
+    """Emit bounded, content-free MCP telemetry; never log queries or evidence."""
+    if isinstance(out, dict):
+        mode = out.get("mode", "unknown")
+        hits = len(out.get("hits") or [])
+        truncated = bool(out.get("truncated", False))
+        status = out.get("status", "ok")
+        error_class = error_class or ((out.get("error") or {}).get("code")
+                                      if status in ("error", "stale_index", "index_error") else None)
+    else:
+        mode, hits, truncated, status = "error", 0, False, "error"
+    metrics = {
+        "tool": "mlog_kb", "status": status, "mode": mode,
+        "latency_ms": round(elapsed_ms, 2), "hits": hits,
+        "response_bytes": len(response_text.encode("utf-8")),
+        "truncated": truncated,
+        "error_class": error_class,
+    }
+    sys.stderr.write("mlog_mcp_metrics " + json.dumps(metrics, separators=(",", ":")) + "\n")
+    sys.stderr.flush()
+
+
 def handle(req, emit=None):
     """Dispatch one JSON-RPC request.
 
@@ -896,14 +935,20 @@ def handle(req, emit=None):
         fn = HANDLERS.get(name)
         if fn is None:
             return reply(rid, error={"code": -32602, "message": f"unknown tool {name}"})
+        _started = time.perf_counter()
         try:
             arguments = params.get("arguments") or {}
             images = []
             out = fn(arguments, images=images) if fn is tool_sim else fn(arguments)
             text = json.dumps(out, ensure_ascii=False)
+            if name == "mlog_kb":
+                _log_kb_metrics(out, text, (time.perf_counter() - _started) * 1000)
             return reply(rid, {"content": [{"type": "text", "text": text}, *images],
                                 "isError": False})
         except Exception as exc:  # report, do not crash the server
+            if name == "mlog_kb":
+                _log_kb_metrics(None, "", (time.perf_counter() - _started) * 1000,
+                                type(exc).__name__)
             return reply(rid, {"content": [{"type": "text",
                                              "text": "%s: %s" % (type(exc).__name__, exc)}],
                                 "isError": True})
