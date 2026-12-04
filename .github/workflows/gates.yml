@@ -114,6 +114,9 @@ jobs:
       - name: MCP knowledge Search → Read regressions
         run: python tests/kbruntime/test_mcp_knowledge_access.py
 
+      - name: MCP release corpus snapshot and UTF-8 archive gate
+        run: python tests/kbruntime/test_mcp_release_corpus.py
+
       - name: ModelScope distribution materials
         run: python tests/deploy/test_modelscope_distribution.py
 
