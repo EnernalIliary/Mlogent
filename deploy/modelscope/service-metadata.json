@@ -6,6 +6,17 @@
     "en": "Mlogent — Mindustry Logic and Blueprint Tools",
     "zh-CN": "Mlogent — Mindustry 逻辑与蓝图工具"
   },
+  "category_candidate": {
+    "en": "Developer Tools",
+    "zh-CN": "开发者工具"
+  },
+  "tags_candidate": [
+    "Mindustry",
+    "MCP",
+    "Logic",
+    "Blueprints",
+    "Knowledge Base"
+  ],
   "description": {
     "en": "Analyze, inspect, simulate, and edit Mindustry logic and blueprints. Search the versioned Mindustry knowledge base. Available tools depend on the user's Mlogent OAuth profile and the hosted runtime.",
     "zh-CN": "分析、检查、模拟和编辑 Mindustry 逻辑与蓝图，并查询版本化的 Mindustry 知识库。可用工具取决于用户的 Mlogent OAuth 权限档和服务端运行时。"
@@ -13,6 +24,10 @@
   "repository": "https://github.com/IliaryLS/Mlogent",
   "homepage": "https://mcp.iliary.life/",
   "icon": "https://raw.githubusercontent.com/IliaryLS/Mlogent/main/docs/assets/mlogent-icon.png",
+  "license": {
+    "spdx_id": "MIT",
+    "file": "LICENSE"
+  },
   "remote_candidate": {
     "transport": "streamable-http",
     "endpoint": "https://mcp.iliary.life/mcp",

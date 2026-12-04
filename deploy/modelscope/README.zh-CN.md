@@ -18,6 +18,8 @@
 
 `service-metadata.json` 保存中英文简介、现有项目图标与 GitHub 地址、公开 MCP Endpoint、OAuth discovery 地址以及 Reader 工具目录。该 JSON 使用仓库自有的草案格式，**不代表 ModelScope 已公开或接受这一字段格式**。
 
+建议分类 `Developer Tools` / `开发者工具` 和 tags 仅是内容候选；已核对的创建表单没有显示分类或 tag 字段。仓库采用 MIT 许可（`LICENSE`）。图标使用选定的 Mindustry world-processor 图片，上游美术资源仍遵循其上游条款。
+
 `remote-connection.json` 是 Mlogent 已有文档所用的通用远程 MCP 客户端配置，不含 Bearer Token 或 ModelScope 凭据。兼容的客户端应通过 Mlogent 的 OAuth 2.1 授权码流程、PKCE S256 和动态客户端注册取得用户自己的访问令牌。ModelScope 平台账号（若平台要求登录）与 Mlogent 上游用户授权是两套不同身份。
 
 ## 安装与连接

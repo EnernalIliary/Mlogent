@@ -26,6 +26,13 @@ class ModelScopeDistributionMaterialsTest(unittest.TestCase):
         self.assertEqual(service["platform_field_mapping"], "unverified")
         self.assertIn("en", service["display_name"])
         self.assertIn("zh-CN", service["display_name"])
+        self.assertEqual(service["category_candidate"], {
+            "en": "Developer Tools", "zh-CN": "开发者工具",
+        })
+        self.assertTrue({"Mindustry", "MCP", "Logic", "Blueprints", "Knowledge Base"}
+                        .issubset(set(service["tags_candidate"])))
+        self.assertEqual(service["license"]["spdx_id"], "MIT")
+        self.assertTrue((ROOT / service["license"]["file"]).is_file())
         self.assertIn("en", service["description"])
         self.assertIn("zh-CN", service["description"])
         capabilities = service["tool_capabilities"]

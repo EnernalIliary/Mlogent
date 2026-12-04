@@ -18,6 +18,8 @@ The official `modelscope/modelscope-mcp-server` repository links to an MCP Plaza
 
 The candidate service metadata is in `service-metadata.json`. It includes Chinese and English descriptions, the existing Mlogent icon and repository, the public MCP endpoint, OAuth discovery endpoints, and the current Reader tool catalog. This JSON uses the repository's own draft schema; it does not claim to match ModelScope's publisher form schema.
 
+The suggested category (`Developer Tools` / `开发者工具`) and tags are content candidates only; the inspected form did not expose category or tag fields. The repository license is MIT (`LICENSE`). The icon is the selected Mindustry world-processor sprite; upstream artwork remains subject to its upstream terms.
+
 `remote-connection.json` is the standard client-side MCP remote connection shape already documented by Mlogent. It intentionally contains no bearer token or ModelScope credential. A compatible client must complete Mlogent's own OAuth 2.1 authorization-code flow with PKCE S256 and dynamic client registration against `https://mcp.iliary.life`. ModelScope account login, if required, is separate from this upstream Mlogent user authorization.
 
 ## Install and connect
