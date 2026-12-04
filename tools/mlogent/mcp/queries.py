@@ -215,7 +215,16 @@ def _knowledge_snapshot() -> dict:
     records = []
     allowed_paths = {}
     roots = [kb.ROOT, kb.KNOWLEDGE_DIR]
-    for path, _kind in kb._corpus():
+    partial_source_snapshot = False
+    try:
+        corpus = kb._corpus()
+    except SystemExit:
+        # An extracted release can have an incomplete Unicode filename set.
+        # Keep Compact Search usable for intact files, but mark its source view
+        # partial; hit-level hashes below decide whether a reference is safe.
+        corpus = kb._corpus(allow_missing_articles=True)
+        partial_source_snapshot = True
+    for path, _kind in corpus:
         safe_path = _safe_source_path(path, roots)
         if safe_path is None:
             continue
@@ -258,7 +267,8 @@ def _knowledge_snapshot() -> dict:
                           "embedding_dimensions": None, "source_worktree_dirty": None}
     return {"scope": "knowledge", "corpus_sha256": corpus_sha,
             "source_revision": revision, "source_worktree_dirty": dirty,
-            "index": index_info, "_allowed_paths": allowed_paths}
+            "index": index_info, "source_snapshot_partial": partial_source_snapshot,
+            "_allowed_paths": allowed_paths}
 
 
 def _code_snapshot() -> tuple[dict, dict[str, Path]]:
@@ -745,7 +755,8 @@ def _compact_search(args: dict) -> dict:
     snapshot = _knowledge_snapshot()
     allowed_paths = snapshot.pop("_allowed_paths", {})
     index_state = snapshot["index"]["state"]
-    if index_state == "stale" and structured_fact is None:
+    partial_source_snapshot = bool(snapshot.get("source_snapshot_partial"))
+    if index_state == "stale" and structured_fact is None and not partial_source_snapshot:
         return {"schema": "mlog-kb-compact/v1", "action": "search", "mode": "unavailable",
                 "status": "stale_index", "degraded": True, "snapshot": snapshot,
                 "hits": [], "official_terms": [], "truncated": False,
@@ -785,7 +796,9 @@ def _compact_search(args: dict) -> dict:
         if item.get("evidence_ref"):
             compact.append(item)
     unavailable_hits = len(raw_hits) - len(compact)
-    degradation_reason = ("index_missing" if index_state == "missing" else
+    degradation_reason = ("partial_source_snapshot" if partial_source_snapshot else
+                          "index_stale" if index_state == "stale" else
+                          "index_missing" if index_state == "missing" else
                           "embedding_runtime_unavailable" if mode == "sparse" else
                           "lexical_fallback" if mode == "keyword" else None)
     degraded = degradation_reason is not None

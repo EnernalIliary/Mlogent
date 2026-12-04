@@ -342,7 +342,7 @@ def _rel(p: Path) -> str:
             return p.name
 
 
-def _knowledge_files() -> list[Path]:
+def _knowledge_files(*, allow_missing: bool = False) -> list[Path]:
     """Return article sources listed in the checked-in knowledge index only."""
     if not KNOWLEDGE_DIR.is_dir():
         return []
@@ -362,7 +362,7 @@ def _knowledge_files() -> list[Path]:
             path = KNOWLEDGE_DIR / Path(rel).relative_to("knowledge")
             if path.is_file():
                 out.append(path)
-            else:
+            elif not allow_missing:
                 raise SystemExit(f"knowledge index points at missing article: {rel}")
     return sorted(set(out))
 
@@ -423,7 +423,7 @@ def _data_summaries() -> list[tuple[str, str]]:
     return out
 
 
-def _corpus() -> list[tuple[Path, str]]:
+def _corpus(*, allow_missing_articles: bool = False) -> list[tuple[Path, str]]:
     files: list[tuple[Path, str]] = []
     for rel in DOC_FILES:
         p = ROOT / rel
@@ -433,7 +433,7 @@ def _corpus() -> list[tuple[Path, str]]:
         for p in sorted(ROOT.glob(pattern)):
             if p.is_file() and not any(part in EXCLUDE_DIRS for part in p.parts):
                 files.append((p, "doc"))
-    for p in _knowledge_files():
+    for p in _knowledge_files(allow_missing=allow_missing_articles):
         files.append((p, "doc"))
     claims = KNOWLEDGE_DIR / "08-evidence" / "claims.jsonl"
     if claims.is_file():
