@@ -50,9 +50,9 @@ jobs:
           $testExit = $LASTEXITCODE
           Get-Content -Path $testLog | ForEach-Object { Write-Host $_ }
           if ($testExit -ne 0) {
-            Get-Content -Path $testLog -Tail 40 | ForEach-Object {
-              Write-Output "::error::$($_)"
-            }
+            $details = (Get-Content -Path $testLog -Tail 80) -join " | "
+            $details = $details.Replace('%', '%25').Replace([char]13, '%0D').Replace([char]10, '%0A')
+            Write-Output "::error::C1 failure details: $details"
           }
           exit $testExit
 
