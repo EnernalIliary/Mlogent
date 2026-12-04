@@ -230,10 +230,16 @@ def mode_issue(result: dict, expected: str | None) -> str | None:
     if mode not in ("structured", expected):
         return "expected {}, got {}".format(expected, mode or "missing")
     if mode == "sparse":
-        if result.get("degraded") is not True:
-            return "sparse mode was not marked degraded"
-        if result.get("degradation_reason") != "embedding_runtime_unavailable":
-            return "sparse mode did not report embedding_runtime_unavailable"
+        source = result.get("mode_source", "auto")
+        if source not in ("explicit", "auto"):
+            return "sparse mode has invalid mode_source"
+        if source == "auto":
+            if result.get("degraded") is not True:
+                return "automatically selected sparse mode was not marked degraded"
+            if result.get("degradation_reason") != "embedding_runtime_unavailable":
+                return "automatically selected sparse mode did not report embedding_runtime_unavailable"
+        elif result.get("degradation_reason") == "embedding_runtime_unavailable":
+            return "explicit sparse mode falsely reported embedding_runtime_unavailable"
     if mode == "hybrid" and result.get("degraded") is True:
         return "hybrid mode was unexpectedly marked degraded"
     return None

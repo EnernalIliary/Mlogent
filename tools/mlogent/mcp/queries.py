@@ -66,7 +66,11 @@ def _knowledge_legacy(args):
     import json
     from pathlib import Path
     import kb_grep
+    import kb_mode
     import official_terms
+    # Validate before structured lookup or the optional-runtime fallback can
+    # turn an invalid explicit setting into a successful keyword response.
+    requested_mode = kb_mode.configured_mode()
     query = (args.get("query") or "").strip()
     if not query:
         raise ValueError("query is required")
@@ -104,23 +108,34 @@ def _knowledge_legacy(args):
     # lexical fallback; absence of optional models degrades to indexed FTS.
     try:
         import kb
-        if kb.DB_PATH.is_file():
-            mode = "sparse"
-            cached_model = any(kb.MODELS.glob("models--*bge-small-zh*"))
-            if cached_model and kb.LIBS.is_dir():
-                mode = "hybrid"
+        index_available = kb.DB_PATH.is_file()
+        if requested_mode is not None and not index_available:
+            raise FileNotFoundError(
+                f"KB_MODE={requested_mode} requires a built SQLite index; not found at {kb.DB_PATH}")
+        if index_available:
+            mode = requested_mode
+            if mode is None:
+                mode = "sparse"
+                cached_model = any(kb.MODELS.glob("models--*bge-small-zh*"))
+                if cached_model and kb.LIBS.is_dir():
+                    mode = "hybrid"
             try:
                 hits = kb.search(expanded, k=k, scope=kind, version=version,
                                  domain=domain, status=status, mode=mode, rerank=rerank)
             except Exception:
-                if mode != "hybrid":
+                if requested_mode is not None or mode != "hybrid":
                     raise
                 mode = "sparse"
                 hits = kb.search(expanded, k=k, scope=kind, version=version,
                                  domain=domain, status=status, mode=mode, rerank=rerank)
             return {"count": len(hits), "mode": mode,
-                    "note": "Dense + SQLite FTS5 fused with RRF." if mode == "hybrid"
-                            else "SQLite FTS5 only; embedding runtime is unavailable.",
+                    "mode_source": "explicit" if requested_mode is not None else "auto",
+                    "note": ("Dense + SQLite FTS5 fused with RRF." if mode == "hybrid" else
+                             "Dense embedding retrieval only; scores are rank-derived and sim is cosine similarity."
+                             if mode == "dense" else
+                             "SQLite FTS5 only; explicitly configured sparse retrieval."
+                             if requested_mode == "sparse" else
+                             "SQLite FTS5 only; embedding runtime is unavailable."),
                     "hits": hits,
                     "official_terms": names,
                     "terminology_source": official_terms.SOURCE,
@@ -128,7 +143,10 @@ def _knowledge_legacy(args):
                                           "Aliases are search aids, not official translations. "
                                           "Mod content needs its own matching locale bundle."}
     except (ImportError, OSError, ValueError, SystemExit):
-        pass
+        if requested_mode is not None:
+            raise
+        # A dependency-free Keyword fallback is valid only when the caller
+        # left engine selection to automatic detection.
 
     hits = kb_grep.search(expanded, k=max(k, 20), include_docs=(kind == "all"))
     # Apply the same version/domain/status filters to the no-index fallback.
@@ -154,7 +172,7 @@ def _knowledge_legacy(args):
                                     "confidence", "game_version", "src")}})
         if len(filtered) >= k:
             break
-    return {"count": len(filtered), "mode": "keyword",
+    return {"count": len(filtered), "mode": "keyword", "mode_source": "auto",
             "note": "Dependency-free lexical fallback; indexed hybrid retrieval is not installed.",
             "hits": filtered,
             "official_terms": names,
@@ -765,6 +783,8 @@ def _fit_budget(result: dict, total_hits: int, args: dict) -> dict:
 
 
 def _compact_search(args: dict) -> dict:
+    import kb_mode
+    kb_mode.configured_mode()  # Reject invalid explicit settings before early returns.
     kind = args.get("kind", "knowledge")
     if kind not in ("knowledge", "all"):
         raise ValueError("compact search kind must be knowledge, all or code")
@@ -819,22 +839,26 @@ def _compact_search(args: dict) -> dict:
         if item.get("evidence_ref"):
             compact.append(item)
     unavailable_hits = len(raw_hits) - len(compact)
+    mode_source = result.get("mode_source", "auto")
     degradation_reason = ("partial_source_snapshot" if partial_source_snapshot else
                           "index_stale" if index_state == "stale" else
                           "index_missing" if index_state == "missing" else
-                          "embedding_runtime_unavailable" if mode == "sparse" else
+                          "embedding_runtime_unavailable" if mode == "sparse" and mode_source == "auto" else
                           "lexical_fallback" if mode == "keyword" else None)
     degraded = degradation_reason is not None
     status = ("ok" if compact else "no_evidence_ref" if raw_hits else "no_hits")
     base = {"schema": "mlog-kb-compact/v1", "action": "search", "mode": mode,
             "status": status, "degraded": degraded,
             "degradation_reason": degradation_reason,
+            "mode_source": mode_source,
             "snapshot": snapshot,
             "hits": compact, "unavailable_hits": unavailable_hits,
             "official_terms": _compact_terms(result),
             "terminology_source": result.get("terminology_source"),
-            "score_semantics": ("RRF rank; not calibrated confidence" if mode in ("hybrid", "sparse")
-                                else "lexical rank; not calibrated confidence"),
+            "score_semantics": ("Dense reciprocal-rank score; sim is cosine similarity; score is not calibrated confidence"
+                                if mode == "dense" else
+                                "RRF rank; not calibrated confidence" if mode in ("hybrid", "sparse") else
+                                "lexical rank; not calibrated confidence"),
             "truncation": {"hits_omitted": 0, "official_terms_omitted": 0,
                            "next_offset": None},
             "budget": {"limit_bytes": _budget(args), "response_bytes": 0,

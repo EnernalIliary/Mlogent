@@ -34,6 +34,185 @@ class McpKnowledgeAccess(unittest.TestCase):
         return queries.knowledge({"query": "LogicBlock instructionsPerTick",
                                   "response_mode": "compact", **extra})
 
+    def _indexed_mode_search(self, configured, *, cached, libs, expected):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-mode-") as directory:
+            root = Path(directory)
+            db = root / "kb.sqlite3"
+            db.touch()
+            models = root / "models"
+            models.mkdir()
+            if cached:
+                (models / "models--BAAI--bge-small-zh-v1.5").mkdir()
+            lib_dir = root / "libs"
+            if libs:
+                lib_dir.mkdir()
+            seen = []
+            hits = [{"path": "knowledge/test.md", "start": 1, "end": 1,
+                     "kind": "doc", "heading": "test", "text": "evidence",
+                     "score": 0.01, "content_hash": "a" * 64}]
+            with ExitStack() as stack:
+                stack.enter_context(patch.dict(os.environ, {}, clear=False))
+                if configured is None:
+                    os.environ.pop("KB_MODE", None)
+                else:
+                    os.environ["KB_MODE"] = configured
+                stack.enter_context(patch.object(kb, "DB_PATH", db))
+                stack.enter_context(patch.object(kb, "MODELS", models))
+                stack.enter_context(patch.object(kb, "LIBS", lib_dir))
+                stack.enter_context(patch.object(queries, "_structured_lookup", return_value=None))
+                stack.enter_context(patch.object(kb, "search",
+                    side_effect=lambda *a, **kw: (seen.append(kw["mode"]) or hits)))
+                result = queries._knowledge_legacy({"query": "mode matrix"})
+            self.assertEqual(seen, [expected])
+            self.assertEqual(result["mode"], expected)
+            if expected == "dense":
+                self.assertIn("scores are rank-derived", result["note"])
+            return result
+
+    def test_explicit_retrieval_mode_overrides_auto_detection(self):
+        for selected in ("sparse", "dense", "hybrid"):
+            with self.subTest(mode=selected):
+                self._indexed_mode_search(selected, cached=True, libs=True,
+                                          expected=selected)
+
+    def test_unset_retrieval_mode_preserves_automatic_detection(self):
+        self._indexed_mode_search(None, cached=True, libs=True, expected="hybrid")
+        self._indexed_mode_search(None, cached=False, libs=False, expected="sparse")
+
+    def test_invalid_retrieval_mode_is_rejected_by_full_and_compact_search(self):
+        with patch.dict(os.environ, {"KB_MODE": "automatic"}):
+            with self.assertRaisesRegex(ValueError, "invalid KB_MODE"):
+                queries.knowledge({"query": "duo range"})
+            with self.assertRaisesRegex(ValueError, "invalid KB_MODE"):
+                queries.knowledge({"query": "duo range", "response_mode": "compact"})
+
+    def test_explicit_hybrid_failure_does_not_retry_sparse(self):
+        with patch.dict(os.environ, {"KB_MODE": "hybrid"}), \
+                patch.object(queries, "_structured_lookup", return_value=None), \
+                patch.object(kb, "DB_PATH") as db_path, \
+                patch.object(kb, "search", side_effect=RuntimeError("dense unavailable")) as search:
+            db_path.is_file.return_value = True
+            with self.assertRaisesRegex(RuntimeError, "dense unavailable"):
+                queries._knowledge_legacy({"query": "hybrid failure"})
+        self.assertEqual(search.call_count, 1)
+        self.assertEqual(search.call_args.kwargs["mode"], "hybrid")
+
+    def test_explicit_mode_import_errors_do_not_fall_back_to_keyword(self):
+        for mode in ("hybrid", "dense", "sparse"):
+            with self.subTest(mode=mode), \
+                    patch.dict(os.environ, {"KB_MODE": mode}), \
+                    patch.object(queries, "_structured_lookup", return_value=None), \
+                    patch.object(kb, "DB_PATH") as db_path, \
+                    patch.object(kb, "search", side_effect=ModuleNotFoundError("runtime missing")), \
+                    patch.object(kb_grep, "search") as keyword_search:
+                db_path.is_file.return_value = True
+                with self.assertRaisesRegex(ModuleNotFoundError, "runtime missing"):
+                    queries._knowledge_legacy({"query": "missing explicit runtime"})
+                keyword_search.assert_not_called()
+
+        with patch.dict(os.environ, {}, clear=False) as environment, \
+                patch.object(queries, "_structured_lookup", return_value=None), \
+                patch.dict(sys.modules, {"kb": None}), \
+                patch.object(kb_grep, "search", return_value=[]) as keyword_search:
+            environment.pop("KB_MODE", None)
+            result = queries._knowledge_legacy({"query": "missing kb package"})
+        self.assertEqual(result["mode"], "keyword")
+        self.assertEqual(result["mode_source"], "auto")
+        keyword_search.assert_called_once()
+
+    def test_explicit_modes_with_missing_index_do_not_fall_back_to_keyword(self):
+        missing_snapshot = {"scope": "knowledge", "corpus_sha256": "a" * 64,
+                            "source_revision": "b" * 40, "source_worktree_dirty": False,
+                            "knowledge_index_sha256": "c" * 64,
+                            "source_snapshot_partial": False,
+                            "index": {"state": "missing", "corpus_sha256": None,
+                                      "source_revision": None, "schema_version": None,
+                                      "chunker_version": None},
+                            "_allowed_paths": {}}
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-missing-index-") as directory:
+            missing_db = Path(directory) / "missing.sqlite3"
+            for mode in ("hybrid", "dense", "sparse"):
+                with self.subTest(mode=mode), \
+                        ExitStack() as stack:
+                    stack.enter_context(patch.dict(os.environ, {"KB_MODE": mode}))
+                    stack.enter_context(patch.object(kb, "DB_PATH", missing_db))
+                    stack.enter_context(patch.object(queries, "_structured_lookup", return_value=None))
+                    stack.enter_context(patch.object(queries, "_knowledge_snapshot",
+                                                     return_value=dict(missing_snapshot)))
+                    indexed_search = stack.enter_context(patch.object(kb, "search"))
+                    keyword_search = stack.enter_context(patch.object(kb_grep, "search"))
+                    for request in ({"query": "missing index"},
+                                    {"query": "missing index", "response_mode": "compact"}):
+                        with self.assertRaisesRegex(FileNotFoundError, "requires a built SQLite index"):
+                            queries.knowledge(request)
+                    indexed_search.assert_not_called()
+                    keyword_search.assert_not_called()
+
+    def test_compact_explicit_mode_reports_source_and_dense_score_semantics(self):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-compact-mode-") as directory:
+            root = Path(directory)
+            db = root / "kb.sqlite3"
+            db.touch()
+            models = root / "models"
+            models.mkdir()
+            (models / "models--BAAI--bge-small-zh-v1.5").mkdir()
+            libs = root / "libs"
+            libs.mkdir()
+            snapshot = {"scope": "knowledge", "corpus_sha256": "a" * 64,
+                        "source_revision": "b" * 40, "source_worktree_dirty": False,
+                        "knowledge_index_sha256": "c" * 64,
+                        "source_snapshot_partial": False,
+                        "index": {"state": "available", "corpus_sha256": "a" * 64,
+                                  "source_revision": "b" * 40, "schema_version": "2",
+                                  "chunker_version": "kb-chunker-v2"},
+                        "_allowed_paths": {}}
+            result_hit = {"path": "knowledge/test.md", "start": 1, "end": 1,
+                          "kind": "doc", "heading": "test", "text": "evidence",
+                          "score": 0.01, "content_hash": "a" * 64}
+            compact_hit = {"path": "knowledge/test.md", "evidence_ref": "ev1_test",
+                           "excerpt": "evidence"}
+            with ExitStack() as stack:
+                stack.enter_context(patch.dict(os.environ, {"KB_MODE": "dense"}))
+                stack.enter_context(patch.object(kb, "DB_PATH", db))
+                stack.enter_context(patch.object(kb, "MODELS", models))
+                stack.enter_context(patch.object(kb, "LIBS", libs))
+                stack.enter_context(patch.object(queries, "_structured_lookup", return_value=None))
+                stack.enter_context(patch.object(queries, "_knowledge_snapshot", return_value=snapshot))
+                stack.enter_context(patch.object(queries, "_compact_hit", return_value=compact_hit))
+                search_mock = stack.enter_context(patch.object(kb, "search", return_value=[result_hit]))
+                dense = queries.knowledge({"query": "dense mode", "response_mode": "compact"})
+                self.assertEqual(search_mock.call_args.kwargs["mode"], "dense")
+                self.assertEqual(dense["mode"], "dense")
+                self.assertEqual(dense["mode_source"], "explicit")
+                self.assertIn("Dense reciprocal-rank score", dense["score_semantics"])
+
+                os.environ["KB_MODE"] = "sparse"
+                sparse = queries.knowledge({"query": "sparse mode", "response_mode": "compact"})
+                self.assertEqual(search_mock.call_args.kwargs["mode"], "sparse")
+                self.assertEqual(sparse["mode"], "sparse")
+                self.assertEqual(sparse["mode_source"], "explicit")
+                self.assertFalse(sparse["degraded"])
+                self.assertIsNone(sparse.get("degradation_reason"))
+
+    def test_sparse_engine_does_not_load_dense_model(self):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-sparse-engine-") as directory:
+            db = Path(directory) / "kb.sqlite3"
+            with closing(sqlite3.connect(db)) as conn:
+                conn.execute("CREATE TABLE index_meta (key TEXT PRIMARY KEY, value TEXT)")
+                conn.execute("CREATE TABLE chunks (id INTEGER, path TEXT, start INTEGER, end INTEGER, kind TEXT, heading TEXT, text TEXT, vec BLOB, meta_json TEXT, content_hash TEXT)")
+                conn.execute("CREATE VIRTUAL TABLE fts USING fts5(text, heading, path, content='chunks', content_rowid='id', tokenize='trigram')")
+                conn.execute("INSERT INTO chunks VALUES (1, 'knowledge/test.md', 1, 1, 'doc', '', 'sparse token evidence', ?, '{}', ?)",
+                             (b"", "a" * 64))
+                conn.execute("INSERT INTO fts(rowid, text, heading, path) VALUES (1, 'sparse token evidence', '', 'knowledge/test.md')")
+                conn.commit()
+            with patch.object(kb, "DB_PATH", db), \
+                    patch.object(kb, "ROOT", Path(directory)), \
+                    patch.object(kb, "_corpus_metadata", return_value={}), \
+                    patch.object(kb, "_embedder", side_effect=AssertionError("dense model loaded")), \
+                    patch.dict(sys.modules, {"numpy": None}):
+                results = kb._search_unlocked("sparse token", mode="sparse")
+            self.assertTrue(results)
+
     def _partial_source_fixture(self, directory):
         root = Path(directory)
         knowledge = root / "knowledge"
