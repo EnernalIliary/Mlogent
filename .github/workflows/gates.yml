@@ -72,6 +72,19 @@ jobs:
       - name: B2 dataset regressions (10 tests)
         run: python tests/kbruntime/test_knowledge_quality_b2.py
 
+      - name: Mindustry source for frozen evidence
+        uses: actions/checkout@v4
+        with:
+          repository: Anuken/Mindustry
+          ref: 58118440b981e4f96f75491ba776ca19e6c7ff18
+          path: Mindustry-Source
+          persist-credentials: false
+
+      - name: Verify pinned Mindustry source revision
+        run: |
+          test "$(git -C Mindustry-Source rev-parse HEAD)" = "58118440b981e4f96f75491ba776ca19e6c7ff18"
+          test -f Mindustry-Source/core/src/mindustry/logic/LExecutor.java
+
       - name: Knowledge Quality gate - threshold separation
         run: python tests/kbruntime/test_knowledge_quality_gates.py -k test_threshold_scan_keeps_ambiguous_and_out_of_scope_separate
 
