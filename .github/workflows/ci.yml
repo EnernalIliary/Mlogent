@@ -43,7 +43,18 @@ jobs:
         run: python knowledge/tools/check_kb.py --root knowledge --all
 
       - name: MCP knowledge Search → Read C1
-        run: python tests/kbruntime/test_mcp_knowledge_access.py
+        shell: pwsh
+        run: |
+          $testLog = "mcp-knowledge-access.log"
+          python tests/kbruntime/test_mcp_knowledge_access.py *> $testLog
+          $testExit = $LASTEXITCODE
+          Get-Content -Path $testLog | ForEach-Object { Write-Host $_ }
+          if ($testExit -ne 0) {
+            Get-Content -Path $testLog -Tail 40 | ForEach-Object {
+              Write-Output "::error::$($_)"
+            }
+          }
+          exit $testExit
 
       - name: DSH 技能文档同步
         run: python dsh-preset-mlog/sync_blueprint_docs.py --check
