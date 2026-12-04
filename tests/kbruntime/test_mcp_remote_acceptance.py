@@ -4,6 +4,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "kbruntime"))
@@ -11,6 +12,55 @@ import run_mcp_remote_acceptance as remote
 
 
 class RemoteAcceptanceHelpersTest(unittest.TestCase):
+    def _run_sparse_sample(self, read_result=None, *, evidence=None, snapshot_overrides=None):
+        corpus = "a" * 64
+        snapshot = {
+            "corpus_sha256": corpus,
+            "source_revision": "b" * 40,
+            "source_worktree_dirty": False,
+            "index": {"state": "available", "corpus_sha256": corpus,
+                      "embedding_model": "test/model", "embedding_dimensions": 8},
+        }
+        snapshot.update(snapshot_overrides or {})
+        evidence = evidence or {
+            "evidence_ref": "ev1_abcdefghijklmnopqrstuvwx",
+            "path": "knowledge/a.md",
+            "content_sha256": "c" * 64,
+        }
+        read_result = read_result or {
+            "status": "ok", **evidence,
+            "line_range": {"start": 1, "end": 2},
+        }
+
+        class Client:
+            read_calls = 0
+
+            def initialize(self):
+                return {"serverInfo": {"name": "test", "version": "1"},
+                        "protocolVersion": "2025-03-26"}
+
+            def tools_list(self):
+                return [{"name": "mlog_kb", "inputSchema": {"properties": {
+                    "action": {}, "response_mode": {},
+                }}}]
+
+            def call_kb(self, arguments):
+                if arguments.get("action") == "read":
+                    self.read_calls += 1
+                    return read_result, 10, 1.0
+                return {
+                    "mode": "sparse", "status": "ok", "degraded": True,
+                    "degradation_reason": "embedding_runtime_unavailable",
+                    "hits": [evidence], "snapshot": snapshot,
+                }, 10, 1.0
+
+        client = Client()
+        report = remote.run(client, [{
+            "sample_id": "S-1", "query": "test",
+            "b2_corpus_sha256": corpus,
+        }], b"slice", "sparse")
+        return report, client
+
     def test_normalize_mcp_url_adds_endpoint_path(self):
         self.assertEqual(remote.normalize_mcp_url("https://example.test"),
                          "https://example.test/mcp")
@@ -47,7 +97,7 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
 
     def test_post_advertises_both_streamable_http_response_types(self):
         class FakeResponse:
-            headers = {}
+            headers = {"Content-Type": "application/json"}
 
             def __enter__(self):
                 return self
@@ -71,6 +121,112 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
         client.post({"jsonrpc": "2.0", "id": 1})
         self.assertEqual(capture.request.get_header("Accept"),
                          "application/json, text/event-stream")
+
+    def test_post_reads_sse_after_ignoring_preceding_notification(self):
+        class FakeResponse:
+            headers = {"Content-Type": "text/event-stream; charset=utf-8"}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def __init__(self):
+                self.lines = iter([
+                    b"event: message\r\n",
+                    b'data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":1}}\r\n',
+                    b"\r\n",
+                    b"event: message\r\n",
+                    b'data: {"jsonrpc":"2.0","id":7,"result":{"ok":true}}\r\n',
+                    b"\r\n",
+                ])
+
+            def readline(self):
+                return next(self.lines, b"")
+
+        class CaptureOpener:
+            def open(self, _request, timeout):
+                return FakeResponse()
+
+        client = remote.HTTPMCPClient("https://example.test", "test-secret", 2, 0)
+        client.opener = CaptureOpener()
+        reply, size, _ = client.post({"jsonrpc": "2.0", "id": 7, "method": "tools/call"})
+        self.assertEqual(reply, {"jsonrpc": "2.0", "id": 7, "result": {"ok": True}})
+        self.assertGreater(size, 0)
+
+    def test_failed_tool_call_is_rate_limited_from_send_time(self):
+        client = remote.HTTPMCPClient("https://example.test", "test-secret", 2, 2)
+        monotonic_values = iter([100.0, 101.0, 102.0, 103.0])
+        with patch.object(remote.time, "monotonic", side_effect=lambda: next(monotonic_values)):
+            with patch.object(remote.time, "sleep") as sleep:
+                with patch.object(client, "post", side_effect=remote.RemoteMCPError("HTTP status 429")) as post:
+                    with self.assertRaises(remote.RemoteMCPError):
+                        client.call_kb({"query": "first"})
+                    first_sent_at = client.last_tool_call
+                    self.assertEqual(first_sent_at, 101.0)
+                    with self.assertRaises(remote.RemoteMCPError):
+                        client.call_kb({"query": "second"})
+                self.assertEqual(post.call_count, 2)
+                sleep.assert_called_once_with(1.0)
+
+    def test_search_read_requires_matching_reference_path_and_hash(self):
+        expected = {
+            "status": "ok", "evidence_ref": "ev1_abcdefghijklmnopqrstuvwx",
+            "path": "knowledge/a.md", "content_sha256": "c" * 64,
+            "line_range": {"start": 1, "end": 2},
+        }
+        variants = {
+            "wrong evidence_ref": {**expected, "evidence_ref": "ev1_zyxwvutsrqponmlkjihgfedc"},
+            "wrong path": {**expected, "path": "knowledge/other.md"},
+            "wrong content_sha256": {**expected, "content_sha256": "d" * 64},
+        }
+        for field in ("evidence_ref", "path", "content_sha256"):
+            missing = dict(expected)
+            missing.pop(field)
+            variants["missing " + field] = missing
+        for label, read_result in variants.items():
+            with self.subTest(result=label):
+                report, _ = self._run_sparse_sample(read_result)
+                self.assertEqual(report["status"], "FAIL")
+                self.assertEqual(report["rows"][0]["read_status"], "identity_mismatch")
+                self.assertEqual(report["totals"]["readable_evidence_count"], 0)
+                self.assertTrue(any(failure["check"] == "evidence_read_identity"
+                                    for failure in report["failures"]))
+
+    def test_search_evidence_missing_path_or_hash_is_not_read(self):
+        expected = {
+            "evidence_ref": "ev1_abcdefghijklmnopqrstuvwx",
+            "path": "knowledge/a.md", "content_sha256": "c" * 64,
+        }
+        for field in ("path", "content_sha256"):
+            with self.subTest(field=field):
+                evidence = dict(expected)
+                evidence.pop(field)
+                report, client = self._run_sparse_sample(evidence=evidence)
+                self.assertEqual(report["status"], "FAIL")
+                self.assertEqual(report["rows"][0]["read_status"], "invalid_search_evidence")
+                self.assertEqual(client.read_calls, 0)
+                self.assertTrue(any(failure["check"] == "evidence_identity"
+                                    for failure in report["failures"]))
+
+    def test_snapshot_requires_clean_worktree_and_full_source_revision(self):
+        valid, _ = self._run_sparse_sample()
+        self.assertEqual(valid["status"], "PARTIAL")
+        self.assertEqual(valid["failures"], [])
+
+        for dirty in (None, True, "false", 0):
+            with self.subTest(source_worktree_dirty=dirty):
+                report, _ = self._run_sparse_sample(
+                    snapshot_overrides={"source_worktree_dirty": dirty})
+                self.assertTrue(any(failure["check"] == "source_worktree"
+                                    for failure in report["failures"]))
+        for revision in (None, "", " ", "unknown", "abc"):
+            with self.subTest(source_revision=revision):
+                report, _ = self._run_sparse_sample(
+                    snapshot_overrides={"source_revision": revision})
+                self.assertTrue(any(failure["check"] == "source_revision"
+                                    for failure in report["failures"]))
 
     def test_decode_tool_result_parses_json_text(self):
         payload = {"mode": "sparse", "hits": []}
@@ -130,7 +286,7 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
                     "mode": "structured", "status": "ok", "degraded": False,
                     "citation": {"evidence_ref": "ref-1", "path": "knowledge/a.md"},
                     "snapshot": {"corpus_sha256": "a" * 64,
-                                 "source_revision": "abc", "source_worktree_dirty": False,
+                                 "source_revision": "a" * 40, "source_worktree_dirty": False,
                                  "index": {}},
                 }
                 return structured, 10, 1.0
@@ -229,7 +385,7 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
                     "degradation_reason": "embedding_runtime_unavailable",
                     "hits": [{"evidence_ref": "ref-1", "path": "knowledge/a.md"}],
                     "snapshot": {"corpus_sha256": "a" * 64,
-                                 "source_revision": "abc", "source_worktree_dirty": False,
+                                 "source_revision": "a" * 40, "source_worktree_dirty": False,
                                  "index": metadata},
                 }
                 return result, 10, 1.0

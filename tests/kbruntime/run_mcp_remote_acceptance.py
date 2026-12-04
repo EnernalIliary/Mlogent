@@ -14,6 +14,7 @@ import hashlib
 import ipaddress
 import json
 import os
+import re
 import statistics
 import sys
 import time
@@ -83,6 +84,67 @@ def decode_tool_result(reply: dict) -> dict:
     raise RemoteMCPError("mlog_kb reply has no JSON text result")
 
 
+def _read_sse_response(response, request_id) -> tuple[dict, int]:
+    """Read SSE messages until the matching JSON-RPC response arrives."""
+    size = 0
+    data_lines = []
+
+    def consume_event() -> dict | None:
+        nonlocal data_lines
+        if not data_lines:
+            return None
+        data = "\n".join(data_lines)
+        data_lines = []
+        try:
+            message = json.loads(data)
+        except ValueError:
+            raise RemoteMCPError("SSE event contained invalid JSON") from None
+        if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
+            raise RemoteMCPError("SSE event was not a JSON-RPC message")
+        if (request_id is not None and message.get("id") == request_id
+                and ("result" in message or "error" in message)):
+            return message
+        return None
+
+    while True:
+        raw_line = response.readline()
+        if not raw_line:
+            break
+        size += len(raw_line)
+        try:
+            line = raw_line.decode("utf-8")
+        except UnicodeDecodeError:
+            raise RemoteMCPError("SSE response was not UTF-8") from None
+        line = line.rstrip("\r\n")
+        if line == "":
+            message = consume_event()
+            if message is not None:
+                return message, size
+            continue
+        if line.startswith(":"):
+            continue
+        field, separator, value = line.partition(":")
+        if field == "data":
+            if separator and value.startswith(" "):
+                value = value[1:]
+            data_lines.append(value)
+
+    message = consume_event()
+    if message is not None:
+        return message, size
+    if request_id is None:
+        return {}, size
+    raise RemoteMCPError("SSE response omitted the matching JSON-RPC response")
+
+
+def _valid_source_revision(value) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", value) is not None
+
+
+def _valid_sha256(value) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
 def evidence_reference(result: dict) -> tuple[str | None, dict]:
     citation = result.get("citation")
     if isinstance(citation, dict) and isinstance(citation.get("evidence_ref"), str):
@@ -131,8 +193,14 @@ class HTTPMCPClient:
         try:
             with self.opener.open(Request(self.url, data=body, headers=headers, method="POST"),
                                   timeout=self.timeout) as response:
-                raw = response.read()
                 self.session_id = response.headers.get("Mcp-Session-Id") or self.session_id
+                content_type = (response.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+                if content_type == "text/event-stream":
+                    reply, response_size = _read_sse_response(response, payload.get("id"))
+                    raw = None
+                else:
+                    raw = response.read()
+                    response_size = len(raw)
         except HTTPError as exc:
             raise RemoteMCPError("HTTP status {}".format(exc.code)) from None
         except URLError as exc:
@@ -140,15 +208,19 @@ class HTTPMCPClient:
             raise RemoteMCPError("HTTP transport failed ({})".format(
                 type(reason).__name__ if reason is not None else "connection error")) from None
         elapsed = (time.monotonic() - started) * 1000
+        if raw is None:
+            return reply, response_size, elapsed
         if not raw:
             return {}, 0, elapsed
+        if content_type != "application/json":
+            raise RemoteMCPError("HTTP response Content-Type was unsupported")
         try:
             reply = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
             raise RemoteMCPError("HTTP response was not JSON") from None
         if not isinstance(reply, dict):
             raise RemoteMCPError("HTTP response was not a JSON-RPC object")
-        return reply, len(raw), elapsed
+        return reply, response_size, elapsed
 
     def next_id(self) -> int:
         self.request_id += 1
@@ -179,11 +251,11 @@ class HTTPMCPClient:
         if self.last_tool_call and wait > 0:
             time.sleep(wait)
         rid = self.next_id()
+        self.last_tool_call = time.monotonic()
         reply, size, elapsed = self.post({
             "jsonrpc": "2.0", "id": rid, "method": "tools/call",
             "params": {"name": "mlog_kb", "arguments": arguments},
         })
-        self.last_tool_call = time.monotonic()
         if reply.get("id") != rid:
             raise RemoteMCPError("JSON-RPC response id mismatch")
         return decode_tool_result(reply), size, elapsed
@@ -336,9 +408,12 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
         if identity["corpus_sha256"] != expected_corpus_sha256:
             failures.append({"sample_id": sid, "check": "b2_corpus_binding",
                              "reason": "remote source corpus does not match the frozen B2 slice"})
-        if identity["source_worktree_dirty"] is True:
+        if identity["source_worktree_dirty"] is not False:
             failures.append({"sample_id": sid, "check": "source_worktree",
-                             "reason": "remote source worktree is dirty"})
+                             "reason": "remote source worktree cleanliness was not confirmed"})
+        if not _valid_source_revision(identity["source_revision"]):
+            failures.append({"sample_id": sid, "check": "source_revision",
+                             "reason": "remote source revision is not a full Git object ID"})
         signature = json.dumps(index_identity, sort_keys=True, ensure_ascii=False,
                                separators=(",", ":"))
         if not index_meta_seen:
@@ -369,6 +444,11 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
         if not ref:
             failures.append({"sample_id": sid, "check": "evidence_ref",
                              "reason": "compact search returned no evidence reference"})
+        elif (not isinstance(read_path, str) or not read_path.strip()
+              or not _valid_sha256(digest)):
+            read_status = "invalid_search_evidence"
+            failures.append({"sample_id": sid, "check": "evidence_identity",
+                             "reason": "Search evidence lacks a path or valid content SHA-256"})
         else:
             try:
                 read, n_read, t_read = client.call_kb({"action": "read", "evidence_ref": ref})
@@ -376,9 +456,24 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
                 if read_status != "ok":
                     failures.append({"sample_id": sid, "check": "evidence_read",
                                      "reason": "Read status was " + read_status})
-                read_path = read.get("path") or read_path
-                line_range = read.get("line_range") or line_range
-                digest = read.get("content_sha256") or digest
+                read_path = read.get("path")
+                line_range = read.get("line_range")
+                digest = read.get("content_sha256")
+                if read_status == "ok":
+                    identity_mismatches = []
+                    if read.get("evidence_ref") != ref:
+                        identity_mismatches.append("evidence_ref")
+                    if read_path != evidence["path"]:
+                        identity_mismatches.append("path")
+                    if digest != evidence["content_sha256"]:
+                        identity_mismatches.append("content_sha256")
+                    if identity_mismatches:
+                        read_status = "identity_mismatch"
+                        failures.append({
+                            "sample_id": sid, "check": "evidence_read_identity",
+                            "reason": "Read result did not match Search evidence fields: "
+                                     + ", ".join(identity_mismatches),
+                        })
                 read_bytes += n_read
                 if t_read is not None:
                     read_ms.append(t_read)
