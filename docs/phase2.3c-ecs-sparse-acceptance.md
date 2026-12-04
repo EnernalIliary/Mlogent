@@ -1,0 +1,85 @@
+# Phase 2.3-C: ECS Sparse Retrieval Acceptance
+
+Date: 2026-12-04
+
+## Reported ECS state
+
+The operator reports that the deployed ECS instance now returns valid knowledge
+results from mlog_kb and is using SQLite FTS5 sparse retrieval.
+
+The SQLite index's vector data is reported as prepared, but the ECS runtime does
+not currently have FastEmbed or the embedding model cache. It therefore cannot
+embed incoming queries and cannot execute Dense or Hybrid retrieval. The
+expected indexed retrieval mode on this deployment is sparse, with the
+runtime explaining the degradation as embedding_runtime_unavailable.
+
+This is an operator-provided runtime observation. It has not yet been
+independently re-queried by this checkout. Do not describe the ECS deployment as
+Dense/Hybrid-capable merely because vector data or a positive embedding
+dimension is present in the index metadata.
+
+## Remote C2 runner
+
+tests/kbruntime/run_mcp_remote_acceptance.py performs a read-only remote MCP
+acceptance run against the deployed HTTP /mcp endpoint.
+
+It uses the frozen 15-row Calibration development slice and performs, for each
+row:
+
+1. One legacy full mlog_kb call.
+2. One compact mlog_kb Search call.
+3. One evidence Read using the reference returned by that Search.
+
+The report records the server/protocol version, slice hash and sample IDs,
+retrieval mode, degradation reason, active index metadata, response byte
+counts, client-side latency, and whether each evidence reference could be read.
+It does not record query text, evidence bodies, generated answers, or
+credentials. It does not call a model and does not evaluate final-answer
+correctness.
+
+The reader profile defaults to 30 requests/minute for mlog_kb. The runner
+therefore enforces a minimum 2-second interval between tool calls; the default
+is 2.1 seconds. A full run makes 45 mlog_kb calls and takes approximately
+95 seconds, excluding server latency.
+
+### Run
+
+Set the endpoint and reader-profile OAuth/bearer token in the environment.
+Do not place credentials in command-line arguments or commit them.
+
+PowerShell:
+
+    $env:MLOG_MCP_URL = "https://<host>/mcp"
+    $env:MLOG_MCP_TOKEN = "<reader-profile-token>"
+    python tests/kbruntime/run_mcp_remote_acceptance.py --expected-mode sparse --output out/ecs-sparse-c2.json
+
+A short smoke run can use --max-samples 3. The complete acceptance uses the
+default 15 samples. The output path is optional; without --output, the report
+is written to stdout.
+
+The runner checks that the remote server advertises the mlog_kb Search/Read
+schema, that legacy and compact calls agree on retrieval mode, that indexed
+retrieval reports an available index, that vector-dimension metadata is
+positive, and that each returned evidence reference can be read. With
+--expected-mode sparse, structured exact-fact results are allowed, while
+other retrieval results must report sparse.
+
+## Interpretation and limits
+
+A successful run establishes the real ECS HTTP MCP Sparse/FTS5 Search → Read
+path for the Calibration development slice. It does not establish:
+
+- Dense or Hybrid query execution.
+- Completeness or validity of every stored vector blob; the current HTTP tool
+  exposes embedding metadata but not vector-row counts.
+- Search quality against the frozen Validation split.
+- Final-answer correctness, citation faithfulness, or unsupported-claim rate.
+- Production index publication or rollback acceptance.
+
+If all 15 rows pass, record the result as a real ECS Sparse C2 acceptance, not
+as Dense/Hybrid acceptance or final-answer quality PASS. Keep final-answer
+quality NOT_RUN until a real answer-generation run is bound to the frozen
+slice, model/revision, prompt hash, corpus hash, and answer-file hash, then
+reviewed under the existing single-reviewer evidence procedure.
+
+No index is built, published, replaced, or rolled back by this runner.
