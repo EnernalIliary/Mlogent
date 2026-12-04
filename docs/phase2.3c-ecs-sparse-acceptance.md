@@ -59,10 +59,13 @@ is written to stdout.
 
 The runner checks that the remote server advertises the mlog_kb Search/Read
 schema, that legacy and compact calls agree on retrieval mode, that indexed
-retrieval reports an available index, that vector-dimension metadata is
-positive, and that each returned evidence reference can be read. With
+retrieval reports an available index, that the source snapshot matches the
+frozen B2 corpus SHA-256 and remains unchanged during the run, that the source
+worktree is clean, that vector metadata includes a model and positive
+dimension, and that each returned evidence reference can be read. With
 --expected-mode sparse, structured exact-fact results are allowed, while
-other retrieval results must report sparse.
+other retrieval results must report sparse. A successful run with fewer than
+15 samples is marked PARTIAL rather than PASS.
 
 ## Interpretation and limits
 
