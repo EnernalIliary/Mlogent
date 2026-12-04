@@ -97,6 +97,29 @@ class McpKnowledgeAccess(unittest.TestCase):
         self.assertEqual(search.call_count, 1)
         self.assertEqual(search.call_args.kwargs["mode"], "hybrid")
 
+    def test_explicit_mode_import_errors_do_not_fall_back_to_keyword(self):
+        for mode in ("hybrid", "dense", "sparse"):
+            with self.subTest(mode=mode), \
+                    patch.dict(os.environ, {"KB_MODE": mode}), \
+                    patch.object(queries, "_structured_lookup", return_value=None), \
+                    patch.object(kb, "DB_PATH") as db_path, \
+                    patch.object(kb, "search", side_effect=ModuleNotFoundError("runtime missing")), \
+                    patch.object(kb_grep, "search") as keyword_search:
+                db_path.is_file.return_value = True
+                with self.assertRaisesRegex(ModuleNotFoundError, "runtime missing"):
+                    queries._knowledge_legacy({"query": "missing explicit runtime"})
+                keyword_search.assert_not_called()
+
+        with patch.dict(os.environ, {}, clear=False) as environment, \
+                patch.object(queries, "_structured_lookup", return_value=None), \
+                patch.dict(sys.modules, {"kb": None}), \
+                patch.object(kb_grep, "search", return_value=[]) as keyword_search:
+            environment.pop("KB_MODE", None)
+            result = queries._knowledge_legacy({"query": "missing kb package"})
+        self.assertEqual(result["mode"], "keyword")
+        self.assertEqual(result["mode_source"], "auto")
+        keyword_search.assert_called_once()
+
     def test_compact_explicit_mode_reports_source_and_dense_score_semantics(self):
         with tempfile.TemporaryDirectory(prefix="mlog-kb-compact-mode-") as directory:
             root = Path(directory)

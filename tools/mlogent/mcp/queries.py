@@ -139,7 +139,10 @@ def _knowledge_legacy(args):
                                           "Aliases are search aids, not official translations. "
                                           "Mod content needs its own matching locale bundle."}
     except (ImportError, OSError, ValueError, SystemExit):
-        pass
+        if requested_mode is not None:
+            raise
+        # A dependency-free Keyword fallback is valid only when the caller
+        # left engine selection to automatic detection.
 
     hits = kb_grep.search(expanded, k=max(k, 20), include_docs=(kind == "all"))
     # Apply the same version/domain/status filters to the no-index fallback.
@@ -165,7 +168,7 @@ def _knowledge_legacy(args):
                                     "confidence", "game_version", "src")}})
         if len(filtered) >= k:
             break
-    return {"count": len(filtered), "mode": "keyword",
+    return {"count": len(filtered), "mode": "keyword", "mode_source": "auto",
             "note": "Dependency-free lexical fallback; indexed hybrid retrieval is not installed.",
             "hits": filtered,
             "official_terms": names,
