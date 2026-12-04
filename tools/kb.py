@@ -145,8 +145,13 @@ CANDIDATES = int(os.environ.get("KB_CANDIDATES", "40"))
 # rerank / hybrid) can be compared on one corpus and one chunker instead of
 # comparing two different programs.  Sparse never loads a model, so it also
 # works on a machine without fastembed.
-MODE = os.environ.get("KB_MODE", "hybrid").strip().lower()
-if MODE not in ("hybrid", "dense", "sparse"):
+_SUPPORTED_MODES = ("hybrid", "dense", "sparse")
+if "KB_MODE" in os.environ:
+    MODE = os.environ["KB_MODE"].strip().lower()
+    if MODE not in _SUPPORTED_MODES:
+        raise ValueError(f"invalid KB_MODE {os.environ['KB_MODE']!r}; expected one of: "
+                         + ", ".join(_SUPPORTED_MODES))
+else:
     MODE = "hybrid"
 _CORPUS_META_CACHE: tuple[int, dict[str, dict]] | None = None
 

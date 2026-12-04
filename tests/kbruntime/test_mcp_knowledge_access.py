@@ -34,6 +34,74 @@ class McpKnowledgeAccess(unittest.TestCase):
         return queries.knowledge({"query": "LogicBlock instructionsPerTick",
                                   "response_mode": "compact", **extra})
 
+    def _indexed_mode_search(self, configured, *, cached, libs, expected):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-mode-") as directory:
+            root = Path(directory)
+            db = root / "kb.sqlite3"
+            db.touch()
+            models = root / "models"
+            models.mkdir()
+            if cached:
+                (models / "models--BAAI--bge-small-zh-v1.5").mkdir()
+            lib_dir = root / "libs"
+            if libs:
+                lib_dir.mkdir()
+            seen = []
+            hits = [{"path": "knowledge/test.md", "start": 1, "end": 1,
+                     "kind": "doc", "heading": "test", "text": "evidence",
+                     "score": 0.01, "content_hash": "a" * 64}]
+            with ExitStack() as stack:
+                stack.enter_context(patch.dict(os.environ, {}, clear=False))
+                if configured is None:
+                    os.environ.pop("KB_MODE", None)
+                else:
+                    os.environ["KB_MODE"] = configured
+                stack.enter_context(patch.object(kb, "DB_PATH", db))
+                stack.enter_context(patch.object(kb, "MODELS", models))
+                stack.enter_context(patch.object(kb, "LIBS", lib_dir))
+                stack.enter_context(patch.object(queries, "_structured_lookup", return_value=None))
+                stack.enter_context(patch.object(kb, "search",
+                    side_effect=lambda *a, **kw: (seen.append(kw["mode"]) or hits)))
+                result = queries._knowledge_legacy({"query": "mode matrix"})
+            self.assertEqual(seen, [expected])
+            self.assertEqual(result["mode"], expected)
+            return result
+
+    def test_explicit_retrieval_mode_overrides_auto_detection(self):
+        for selected in ("sparse", "dense", "hybrid"):
+            with self.subTest(mode=selected):
+                self._indexed_mode_search(selected, cached=True, libs=True,
+                                          expected=selected)
+
+    def test_unset_retrieval_mode_preserves_automatic_detection(self):
+        self._indexed_mode_search(None, cached=True, libs=True, expected="hybrid")
+        self._indexed_mode_search(None, cached=False, libs=False, expected="sparse")
+
+    def test_invalid_retrieval_mode_is_rejected_by_full_and_compact_search(self):
+        with patch.dict(os.environ, {"KB_MODE": "automatic"}):
+            with self.assertRaisesRegex(ValueError, "invalid KB_MODE"):
+                queries.knowledge({"query": "duo range"})
+            with self.assertRaisesRegex(ValueError, "invalid KB_MODE"):
+                queries.knowledge({"query": "duo range", "response_mode": "compact"})
+
+    def test_sparse_engine_does_not_load_dense_model(self):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-sparse-engine-") as directory:
+            db = Path(directory) / "kb.sqlite3"
+            with closing(sqlite3.connect(db)) as conn:
+                conn.execute("CREATE TABLE index_meta (key TEXT PRIMARY KEY, value TEXT)")
+                conn.execute("CREATE TABLE chunks (id INTEGER, path TEXT, start INTEGER, end INTEGER, kind TEXT, heading TEXT, text TEXT, vec BLOB, meta_json TEXT, content_hash TEXT)")
+                conn.execute("CREATE VIRTUAL TABLE fts USING fts5(text, heading, path, content='chunks', content_rowid='id', tokenize='trigram')")
+                conn.execute("INSERT INTO chunks VALUES (1, 'knowledge/test.md', 1, 1, 'doc', '', 'sparse token evidence', ?, '{}', ?)",
+                             (b"", "a" * 64))
+                conn.execute("INSERT INTO fts(rowid, text, heading, path) VALUES (1, 'sparse token evidence', '', 'knowledge/test.md')")
+                conn.commit()
+            with patch.object(kb, "DB_PATH", db), \
+                    patch.object(kb, "ROOT", Path(directory)), \
+                    patch.object(kb, "_corpus_metadata", return_value={}), \
+                    patch.object(kb, "_embedder", side_effect=AssertionError("dense model loaded")):
+                results = kb._search_unlocked("sparse token", mode="sparse")
+            self.assertTrue(results)
+
     def _partial_source_fixture(self, directory):
         root = Path(directory)
         knowledge = root / "knowledge"

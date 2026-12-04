@@ -66,7 +66,11 @@ def _knowledge_legacy(args):
     import json
     from pathlib import Path
     import kb_grep
+    import kb_mode
     import official_terms
+    # Validate before structured lookup or the optional-runtime fallback can
+    # turn an invalid explicit setting into a successful keyword response.
+    requested_mode = kb_mode.configured_mode()
     query = (args.get("query") or "").strip()
     if not query:
         raise ValueError("query is required")
@@ -105,15 +109,17 @@ def _knowledge_legacy(args):
     try:
         import kb
         if kb.DB_PATH.is_file():
-            mode = "sparse"
-            cached_model = any(kb.MODELS.glob("models--*bge-small-zh*"))
-            if cached_model and kb.LIBS.is_dir():
-                mode = "hybrid"
+            mode = requested_mode
+            if mode is None:
+                mode = "sparse"
+                cached_model = any(kb.MODELS.glob("models--*bge-small-zh*"))
+                if cached_model and kb.LIBS.is_dir():
+                    mode = "hybrid"
             try:
                 hits = kb.search(expanded, k=k, scope=kind, version=version,
                                  domain=domain, status=status, mode=mode, rerank=rerank)
             except Exception:
-                if mode != "hybrid":
+                if requested_mode is not None or mode != "hybrid":
                     raise
                 mode = "sparse"
                 hits = kb.search(expanded, k=k, scope=kind, version=version,
@@ -765,6 +771,8 @@ def _fit_budget(result: dict, total_hits: int, args: dict) -> dict:
 
 
 def _compact_search(args: dict) -> dict:
+    import kb_mode
+    kb_mode.configured_mode()  # Reject invalid explicit settings before early returns.
     kind = args.get("kind", "knowledge")
     if kind not in ("knowledge", "all"):
         raise ValueError("compact search kind must be knowledge, all or code")
