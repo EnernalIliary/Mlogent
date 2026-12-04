@@ -48,8 +48,23 @@ jobs:
       - name: B2 dataset regressions (10 tests)
         run: python tests/kbruntime/test_knowledge_quality_b2.py
 
-      - name: Knowledge Quality gate regressions (6 tests)
-        run: python tests/kbruntime/test_knowledge_quality_gates.py
+      - name: Knowledge Quality gate - threshold separation
+        run: python tests/kbruntime/test_knowledge_quality_gates.py -k test_threshold_scan_keeps_ambiguous_and_out_of_scope_separate
+
+      - name: Knowledge Quality gate - ambiguous minimum
+        run: python tests/kbruntime/test_knowledge_quality_gates.py -k test_threshold_scan_requires_ambiguous_minimum_without_merging_it
+
+      - name: Knowledge Quality gate - current manifest
+        run: python tests/kbruntime/test_knowledge_quality_gates.py -k test_threshold_scan_is_blocked_by_current_manifest
+
+      - name: Knowledge Quality gate - benchmark and challenge counts
+        run: python tests/kbruntime/test_knowledge_quality_gates.py -k test_manifest_counts_benchmark_and_challenge_separately
+
+      - name: Knowledge Quality gate - clean corpus snapshot
+        run: python tests/kbruntime/test_knowledge_quality_gates.py -k test_scored_rows_require_one_complete_clean_snapshot
+
+      - name: Knowledge Quality gate - challenge freeze refusal
+        run: python tests/kbruntime/test_knowledge_quality_gates.py -k test_manifest_freeze_flag_refuses_missing_challenge
 
       - name: Knowledge Runtime regressions (24 tests)
         run: python tests/kbruntime/run_kb_runtime_tests.py
