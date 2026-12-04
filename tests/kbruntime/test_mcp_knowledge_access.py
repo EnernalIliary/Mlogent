@@ -1,7 +1,6 @@
 """Focused C1 contract checks for opt-in MCP knowledge Search → Read."""
 from __future__ import annotations
 
-import hashlib
 import json
 import hashlib
 import os
