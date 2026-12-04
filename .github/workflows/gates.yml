@@ -103,5 +103,10 @@ jobs:
       - name: Knowledge Quality gate - challenge freeze refusal
         run: python tests/kbruntime/test_knowledge_quality_gates.py -k test_manifest_freeze_flag_refuses_missing_challenge
 
+      # The staging builder serializes vectors with NumPy even when tests use FakeEmbedder.
+      # Pin a Python 3.11-compatible version; no model/runtime package is needed.
+      - name: Install pinned NumPy for Knowledge Runtime regressions
+        run: python -m pip install --disable-pip-version-check numpy==2.2.6
+
       - name: Knowledge Runtime regressions (24 tests)
         run: python tests/kbruntime/run_kb_runtime_tests.py
