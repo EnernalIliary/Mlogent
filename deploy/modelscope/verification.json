@@ -3,18 +3,57 @@
   "checked_at": "2026-12-04",
   "platform": "ModelScope MCP Plaza",
   "live_creation_page": {
-    "url": "https://modelscope.cn",
-    "result": "BLOCKED",
+    "url": "https://modelscope.cn/docs/mcp/create",
+    "result": "INSPECTED_READ_ONLY",
     "tested_urls": [
-      "https://modelscope.cn",
-      "https://modelscope.cn/mcp/servers"
+      "https://modelscope.cn/docs/mcp/create",
+      "https://modelscope.cn/mcp"
     ],
-    "detail": "The selected Cloud environment's enforced network policy does not include modelscope.cn and its proxy rejected the root site and /mcp/servers with HTTP 403. The current create form and its supported modes/authentication fields could not be inspected."
+    "observed_creation_form_fields": [
+      "GitHub repository",
+      "English name",
+      "Chinese name",
+      "Owner",
+      "Visibility",
+      "Hosting type"
+    ],
+    "visibility_options_observed": [
+      "Public"
+    ],
+    "private_draft_option": "NOT_OBSERVED",
+    "hosting_type_options_observed": [
+      "仅本地可用",
+      "可托管部署"
+    ],
+    "submission": "NOT_SUBMITTED",
+    "detail": "Local Agent inspected the official creation documentation, the signed-in creation form, and an existing Hosted service detail page in read-only mode. The form exposed only Public visibility, so no form was submitted and no draft or service was created. The existing Hosted detail page showed Remote and Stdio connection tabs; its Remote transport was labeled Streamable HTTP."
+  },
+  "platform_capabilities": {
+    "remote": {
+      "documentation": "CONFIRMED",
+      "current_ui": "OBSERVED",
+      "transport": "Streamable HTTP",
+      "mlogent_endpoint_submitted": false,
+      "oauth_discovery_authorization_and_tool_call": "NOT_RUN"
+    },
+    "hosted": {
+      "creation_option": "OBSERVED",
+      "existing_hosted_service": "OBSERVED",
+      "per_user_mlogent_oauth_delegation": "NOT_VERIFIED"
+    },
+    "stdio": {
+      "documentation": "CONFIRMED",
+      "current_ui": "OBSERVED",
+      "mlogent_package": "NOT_BUILT",
+      "mlogent_runtime": "NOT_RUN"
+    }
   },
   "third_party_remote_streamable_http": "UNVERIFIED",
+  "third_party_remote_detail": "ModelScope documentation and the current UI expose a Remote Streamable HTTP path. Mlogent's endpoint has not been submitted or connected; OAuth metadata discovery, authorization, token/refresh handling, MCP initialize, tools/list, and tools/call remain untested.",
   "third_party_stdio_listing": "UNVERIFIED",
+  "third_party_stdio_detail": "The platform's STDIO creation/connection path is documented and visible in the UI. No Mlogent package has been built, submitted, or run through ModelScope.",
   "hosted_user_oauth_delegation": "UNVERIFIED_AND_BLOCKED_FOR_IMPLEMENTATION",
-  "hosted_block_reason": "An adapter must preserve the per-user OAuth subject and Mlogent ACL profile. A static or maintainer-shared credential cannot meet this requirement; no verified delegation contract was available.",
+  "hosted_block_reason": "The platform offers Hosted deployment, but no evidence shows that a hosted adapter preserves each Mlogent user's OAuth subject, profile, ACL, and quota. A static or maintainer-shared credential would collapse user identities and is not an acceptable workaround.",
   "website": {
     "url": "https://mcp.iliary.life/",
     "landing_site_source_in_this_repository": false,
@@ -25,21 +64,29 @@
       "tools/mlog_oauth.py",
       "tools/mlog_mcp_http_profiles.py",
       "tools/mlogent/mcp/ui/signature.html",
-      "tools/mlogent/mcp/ui/dashboard.html"
+      "tools/mlogent/mcp/ui/dashboard.html",
+      "tools/mlogent/mcp/ui/style.css",
+      "tools/mlogent/mcp/ui/app.js"
     ],
-    "source_summary": "The MCP Apps use parent.postMessage and ui/initialize; the OAuth consent page is generated dynamically. Neither is the general landing-site frontend. No landing-site entry point or frontend build configuration is present in this checkout.",
+    "source_summary": "The deployed static-site directory was identified during local inspection, but it is not a Git checkout. The local workspace and the checked IliaryLS/Mlogent and IliaryLS/Mlogent-Ops repositories do not contain an authoritative general landing-page frontend. Mlogent's MCP Apps use parent.postMessage and ui/initialize; the OAuth consent page is generated dynamically. Neither is the general website homepage or a browser Playground.",
     "related_public_ops_repository": "https://github.com/IliaryLS/Mlogent-Ops",
     "related_ops_repository_has_website_frontend": false,
-    "live_site_access": "BLOCKED_BY_CLOUD_PROXY_HTTP_403"
+    "deployment_directory_is_git_checkout": false,
+    "authoritative_source_repository": "UNCONFIRMED",
+    "live_site_access": "PUBLIC_HOME_CONFIRMED_IN_PRIOR_LOCAL_CHECK;_DEPLOYMENT_DIRECTORY_IDENTIFIED_BUT_SOURCE_REPOSITORY_UNCONFIRMED"
   },
   "evidence": [
     {
-      "url": "https://github.com/modelscope/modelscope-mcp-server",
-      "observation": "Official ModelScope server README links a hosted project page in MCP Plaza and documents that server's local stdio and HTTP transports. The repository description marks this server deprecated; the README does not define current third-party publisher-form authentication semantics."
+      "url": "https://modelscope.cn/docs/mcp/create",
+      "observation": "Official creation documentation describes GitHub-repository creation and custom MCP configuration paths for STDIO and Streamable HTTP. This confirms documented platform paths, not Mlogent compatibility."
     },
     {
-      "url": "https://github.com/modelscope/mcp-central",
-      "observation": "Official repository describes a collection of MCP servers; it does not document the current third-party publisher form or per-user OAuth delegation."
+      "url": "https://modelscope.cn/mcp",
+      "observation": "The MCP Plaza UI exposes Local and Hosted entries. An existing Hosted service detail page showed Remote and Stdio connection tabs; the Remote transport was labeled Streamable HTTP. No private connection URL or credential was copied."
+    },
+    {
+      "url": "https://github.com/IliaryLS/Mlogent/issues/13#issuecomment-7416202936",
+      "observation": "Local Agent's read-only inspection record: the current creation form showed only Public visibility, no private draft option was observed, and no form was submitted or service created."
     },
     {
       "url": "https://github.com/IliaryLS/Mlogent/blob/main/docs/MCP%E9%83%A8%E7%BD%B2.md",
@@ -47,5 +94,5 @@
     }
   ],
   "playground_status": "BLOCKED_UNTIL_GENERAL_LANDING_SITE_SOURCE_PATH_IS_AVAILABLE",
-  "safe_next_step": "Obtain the existing public website source path and current ModelScope creation-page evidence, then update this verification record before implementing the integration."
+  "safe_next_step": "Keep the Remote configuration as an unsubmitted candidate until an explicitly authorized, non-public test path is available and Local Agent can verify the complete OAuth and MCP flow. Keep Hosted blocked. Locate the authoritative general website source repository before attempting Playground integration."
 }
