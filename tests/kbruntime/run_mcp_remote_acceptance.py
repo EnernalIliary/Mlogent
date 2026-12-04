@@ -203,6 +203,10 @@ def _read_payload_issue(search_evidence: dict, read: dict) -> str | None:
     actual = _source_line_bounds(read.get("line_range"))
     if expected is None or actual is None:
         return "Read line range was missing or invalid"
+    text_line_count = text.count("\n") + 1
+    range_line_count = actual[1] - actual[0] + 1
+    if text_line_count != range_line_count:
+        return "Read text line count did not match its line range"
     if actual[0] != expected[0] or actual[1] > expected[1]:
         return "Read line range was outside Search evidence"
     if actual[1] < expected[1] and read.get("truncated") is not True:

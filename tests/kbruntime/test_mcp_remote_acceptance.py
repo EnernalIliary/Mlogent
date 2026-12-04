@@ -44,7 +44,7 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
                 line_range = evidence.get("line_range")
                 read_result.update({
                     "line_range": dict(line_range) if isinstance(line_range, dict) else line_range,
-                    "text": "read content", "truncated": False,
+                    "text": "read content\nsecond line", "truncated": False,
                 })
 
         class Client:
@@ -232,17 +232,19 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
             "status": "ok", "evidence_ref": "ev1_abcdefghijklmnopqrstuvwx",
             "path": "knowledge/a.md", "content_sha256": "c" * 64,
             "line_range": {"start": 1, "end": 2, "unit": "source_line"},
-            "text": "read content", "truncated": False,
+            "text": "read content\nsecond line", "truncated": False,
         }
         variants = {
             "empty text": {**expected, "text": "  \n"},
             "missing text": {key: value for key, value in expected.items() if key != "text"},
+            "line count mismatch": {**expected, "text": "read content"},
             "missing range": {key: value for key, value in expected.items() if key != "line_range"},
             "wrong start": {**expected, "line_range": {"start": 2, "end": 2, "unit": "source_line"}},
             "end beyond search": {**expected, "line_range": {"start": 1, "end": 3, "unit": "source_line"}},
             "reversed range": {**expected, "line_range": {"start": 2, "end": 1, "unit": "source_line"}},
             "partial without truncation": {
-                **expected, "line_range": {"start": 1, "end": 1, "unit": "source_line"},
+                **expected, "text": "read content",
+                "line_range": {"start": 1, "end": 1, "unit": "source_line"},
             },
         }
         for label, read_result in variants.items():
@@ -255,7 +257,8 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
                                     for failure in report["failures"]))
 
         truncated = {
-            **expected, "line_range": {"start": 1, "end": 1, "unit": "source_line"},
+            **expected, "text": "read content",
+            "line_range": {"start": 1, "end": 1, "unit": "source_line"},
             "truncated": True,
         }
         report, _ = self._run_sparse_sample(truncated)
