@@ -49,7 +49,7 @@ Do not place credentials in command-line arguments or commit them.
 
 PowerShell:
 
-    $env:MLOG_MCP_URL = "https://<host>/mcp"
+    $env:MLOG_MCP_URL = "https://your-host.example/mcp"
     $env:MLOG_MCP_TOKEN = "<reader-profile-token>"
     python tests/kbruntime/run_mcp_remote_acceptance.py --expected-mode sparse --output out/ecs-sparse-c2.json
 
