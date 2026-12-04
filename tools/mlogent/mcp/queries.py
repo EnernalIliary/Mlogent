@@ -125,8 +125,13 @@ def _knowledge_legacy(args):
                 hits = kb.search(expanded, k=k, scope=kind, version=version,
                                  domain=domain, status=status, mode=mode, rerank=rerank)
             return {"count": len(hits), "mode": mode,
-                    "note": "Dense + SQLite FTS5 fused with RRF." if mode == "hybrid"
-                            else "SQLite FTS5 only; embedding runtime is unavailable.",
+                    "mode_source": "explicit" if requested_mode is not None else "auto",
+                    "note": ("Dense + SQLite FTS5 fused with RRF." if mode == "hybrid" else
+                             "Dense embedding retrieval only; scores are rank-derived and sim is cosine similarity."
+                             if mode == "dense" else
+                             "SQLite FTS5 only; explicitly configured sparse retrieval."
+                             if requested_mode == "sparse" else
+                             "SQLite FTS5 only; embedding runtime is unavailable."),
                     "hits": hits,
                     "official_terms": names,
                     "terminology_source": official_terms.SOURCE,
@@ -827,22 +832,26 @@ def _compact_search(args: dict) -> dict:
         if item.get("evidence_ref"):
             compact.append(item)
     unavailable_hits = len(raw_hits) - len(compact)
+    mode_source = result.get("mode_source", "auto")
     degradation_reason = ("partial_source_snapshot" if partial_source_snapshot else
                           "index_stale" if index_state == "stale" else
                           "index_missing" if index_state == "missing" else
-                          "embedding_runtime_unavailable" if mode == "sparse" else
+                          "embedding_runtime_unavailable" if mode == "sparse" and mode_source == "auto" else
                           "lexical_fallback" if mode == "keyword" else None)
     degraded = degradation_reason is not None
     status = ("ok" if compact else "no_evidence_ref" if raw_hits else "no_hits")
     base = {"schema": "mlog-kb-compact/v1", "action": "search", "mode": mode,
             "status": status, "degraded": degraded,
             "degradation_reason": degradation_reason,
+            "mode_source": mode_source,
             "snapshot": snapshot,
             "hits": compact, "unavailable_hits": unavailable_hits,
             "official_terms": _compact_terms(result),
             "terminology_source": result.get("terminology_source"),
-            "score_semantics": ("RRF rank; not calibrated confidence" if mode in ("hybrid", "sparse")
-                                else "lexical rank; not calibrated confidence"),
+            "score_semantics": ("Dense reciprocal-rank score; sim is cosine similarity; score is not calibrated confidence"
+                                if mode == "dense" else
+                                "RRF rank; not calibrated confidence" if mode in ("hybrid", "sparse") else
+                                "lexical rank; not calibrated confidence"),
             "truncation": {"hits_omitted": 0, "official_terms_omitted": 0,
                            "next_offset": None},
             "budget": {"limit_bytes": _budget(args), "response_bytes": 0,

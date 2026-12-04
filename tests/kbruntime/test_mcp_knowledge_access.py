@@ -65,6 +65,8 @@ class McpKnowledgeAccess(unittest.TestCase):
                 result = queries._knowledge_legacy({"query": "mode matrix"})
             self.assertEqual(seen, [expected])
             self.assertEqual(result["mode"], expected)
+            if expected == "dense":
+                self.assertIn("scores are rank-derived", result["note"])
             return result
 
     def test_explicit_retrieval_mode_overrides_auto_detection(self):
@@ -84,6 +86,63 @@ class McpKnowledgeAccess(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "invalid KB_MODE"):
                 queries.knowledge({"query": "duo range", "response_mode": "compact"})
 
+    def test_explicit_hybrid_failure_does_not_retry_sparse(self):
+        with patch.dict(os.environ, {"KB_MODE": "hybrid"}), \
+                patch.object(queries, "_structured_lookup", return_value=None), \
+                patch.object(kb, "DB_PATH") as db_path, \
+                patch.object(kb, "search", side_effect=RuntimeError("dense unavailable")) as search:
+            db_path.is_file.return_value = True
+            with self.assertRaisesRegex(RuntimeError, "dense unavailable"):
+                queries._knowledge_legacy({"query": "hybrid failure"})
+        self.assertEqual(search.call_count, 1)
+        self.assertEqual(search.call_args.kwargs["mode"], "hybrid")
+
+    def test_compact_explicit_mode_reports_source_and_dense_score_semantics(self):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-compact-mode-") as directory:
+            root = Path(directory)
+            db = root / "kb.sqlite3"
+            db.touch()
+            models = root / "models"
+            models.mkdir()
+            (models / "models--BAAI--bge-small-zh-v1.5").mkdir()
+            libs = root / "libs"
+            libs.mkdir()
+            snapshot = {"scope": "knowledge", "corpus_sha256": "a" * 64,
+                        "source_revision": "b" * 40, "source_worktree_dirty": False,
+                        "knowledge_index_sha256": "c" * 64,
+                        "source_snapshot_partial": False,
+                        "index": {"state": "available", "corpus_sha256": "a" * 64,
+                                  "source_revision": "b" * 40, "schema_version": "2",
+                                  "chunker_version": "kb-chunker-v2"},
+                        "_allowed_paths": {}}
+            result_hit = {"path": "knowledge/test.md", "start": 1, "end": 1,
+                          "kind": "doc", "heading": "test", "text": "evidence",
+                          "score": 0.01, "content_hash": "a" * 64}
+            compact_hit = {"path": "knowledge/test.md", "evidence_ref": "ev1_test",
+                           "excerpt": "evidence"}
+            with ExitStack() as stack:
+                stack.enter_context(patch.dict(os.environ, {"KB_MODE": "dense"}))
+                stack.enter_context(patch.object(kb, "DB_PATH", db))
+                stack.enter_context(patch.object(kb, "MODELS", models))
+                stack.enter_context(patch.object(kb, "LIBS", libs))
+                stack.enter_context(patch.object(queries, "_structured_lookup", return_value=None))
+                stack.enter_context(patch.object(queries, "_knowledge_snapshot", return_value=snapshot))
+                stack.enter_context(patch.object(queries, "_compact_hit", return_value=compact_hit))
+                search_mock = stack.enter_context(patch.object(kb, "search", return_value=[result_hit]))
+                dense = queries.knowledge({"query": "dense mode", "response_mode": "compact"})
+                self.assertEqual(search_mock.call_args.kwargs["mode"], "dense")
+                self.assertEqual(dense["mode"], "dense")
+                self.assertEqual(dense["mode_source"], "explicit")
+                self.assertIn("Dense reciprocal-rank score", dense["score_semantics"])
+
+                os.environ["KB_MODE"] = "sparse"
+                sparse = queries.knowledge({"query": "sparse mode", "response_mode": "compact"})
+                self.assertEqual(search_mock.call_args.kwargs["mode"], "sparse")
+                self.assertEqual(sparse["mode"], "sparse")
+                self.assertEqual(sparse["mode_source"], "explicit")
+                self.assertFalse(sparse["degraded"])
+                self.assertIsNone(sparse.get("degradation_reason"))
+
     def test_sparse_engine_does_not_load_dense_model(self):
         with tempfile.TemporaryDirectory(prefix="mlog-kb-sparse-engine-") as directory:
             db = Path(directory) / "kb.sqlite3"
@@ -98,7 +157,8 @@ class McpKnowledgeAccess(unittest.TestCase):
             with patch.object(kb, "DB_PATH", db), \
                     patch.object(kb, "ROOT", Path(directory)), \
                     patch.object(kb, "_corpus_metadata", return_value={}), \
-                    patch.object(kb, "_embedder", side_effect=AssertionError("dense model loaded")):
+                    patch.object(kb, "_embedder", side_effect=AssertionError("dense model loaded")), \
+                    patch.dict(sys.modules, {"numpy": None}):
                 results = kb._search_unlocked("sparse token", mode="sparse")
             self.assertTrue(results)
 
