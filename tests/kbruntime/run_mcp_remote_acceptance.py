@@ -145,6 +145,71 @@ def _valid_sha256(value) -> bool:
     return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
 
+def _source_line_bounds(value) -> tuple[int, int] | None:
+    if not isinstance(value, dict):
+        return None
+    start, end = value.get("start"), value.get("end")
+    if (type(start) is not int or type(end) is not int
+            or start < 1 or end < start or value.get("unit") != "source_line"):
+        return None
+    return start, end
+
+
+def _has_nonempty_content(value) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, dict):
+        return any(_has_nonempty_content(item) for item in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_has_nonempty_content(item) for item in value)
+    return True
+
+
+def _search_payload_issue(evidence: dict) -> str | None:
+    selector = evidence.get("selector")
+    if selector is not None:
+        if not isinstance(selector, str) or re.fullmatch(r"id=([A-Za-z0-9_.-]{1,128})", selector) is None:
+            return "Search evidence selector was invalid"
+        if evidence.get("line_range") is not None:
+            return "Search evidence mixed a selector with a physical line range"
+        return None
+    if _source_line_bounds(evidence.get("line_range")) is None:
+        return "Search evidence had no valid source line range or selector"
+    return None
+
+
+def _read_payload_issue(search_evidence: dict, read: dict) -> str | None:
+    selector = search_evidence.get("selector")
+    if selector is not None:
+        match = re.fullmatch(r"id=([A-Za-z0-9_.-]{1,128})", selector)
+        if match is None or read.get("selector") != selector:
+            return "Read selector did not match Search evidence"
+        record = read.get("record")
+        if not isinstance(record, dict) or not record:
+            return "Read record was missing or empty"
+        if str(record.get("id")) != match.group(1):
+            return "Read record id did not match its selector"
+        content = {key: value for key, value in record.items() if key != "id"}
+        if not _has_nonempty_content(content):
+            return "Read record had no non-empty content"
+        return None
+
+    text = read.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return "Read text was missing or empty"
+    expected = _source_line_bounds(search_evidence.get("line_range"))
+    actual = _source_line_bounds(read.get("line_range"))
+    if expected is None or actual is None:
+        return "Read line range was missing or invalid"
+    if actual[0] != expected[0] or actual[1] > expected[1]:
+        return "Read line range was outside Search evidence"
+    if actual[1] < expected[1] and read.get("truncated") is not True:
+        return "Read returned only part of the Search range without marking truncation"
+    return None
+
+
 def evidence_reference(result: dict) -> tuple[str | None, dict]:
     citation = result.get("citation")
     if isinstance(citation, dict) and isinstance(citation.get("evidence_ref"), str):
@@ -426,6 +491,12 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
         if mode != "structured" and index.get("state") != "available":
             failures.append({"sample_id": sid, "check": "active_index",
                              "reason": "indexed retrieval did not report an available index"})
+        if mode != "structured" and not _valid_source_revision(index.get("source_revision")):
+            failures.append({"sample_id": sid, "check": "index_source_revision",
+                             "reason": "active index lacks a full Git build revision"})
+        if mode != "structured" and index.get("source_worktree_dirty") != "0":
+            failures.append({"sample_id": sid, "check": "index_source_worktree",
+                             "reason": "active index build was not confirmed clean"})
         if mode != "structured" and index.get("corpus_sha256") != identity["corpus_sha256"]:
             failures.append({"sample_id": sid, "check": "index_corpus_binding",
                              "reason": "active index corpus does not match source snapshot"})
@@ -449,6 +520,10 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
             read_status = "invalid_search_evidence"
             failures.append({"sample_id": sid, "check": "evidence_identity",
                              "reason": "Search evidence lacks a path or valid content SHA-256"})
+        elif _search_payload_issue(evidence):
+            read_status = "invalid_search_evidence"
+            failures.append({"sample_id": sid, "check": "evidence_payload",
+                             "reason": _search_payload_issue(evidence)})
         else:
             try:
                 read, n_read, t_read = client.call_kb({"action": "read", "evidence_ref": ref})
@@ -474,6 +549,12 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
                             "reason": "Read result did not match Search evidence fields: "
                                      + ", ".join(identity_mismatches),
                         })
+                    else:
+                        payload_issue = _read_payload_issue(evidence, read)
+                        if payload_issue:
+                            read_status = "invalid_payload"
+                            failures.append({"sample_id": sid, "check": "evidence_payload",
+                                             "reason": payload_issue})
                 read_bytes += n_read
                 if t_read is not None:
                     read_ms.append(t_read)

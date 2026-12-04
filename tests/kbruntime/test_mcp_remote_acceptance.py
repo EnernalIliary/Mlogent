@@ -12,25 +12,40 @@ import run_mcp_remote_acceptance as remote
 
 
 class RemoteAcceptanceHelpersTest(unittest.TestCase):
-    def _run_sparse_sample(self, read_result=None, *, evidence=None, snapshot_overrides=None):
+    def _run_sparse_sample(self, read_result=None, *, evidence=None, snapshot_overrides=None,
+                           index_overrides=None):
         corpus = "a" * 64
         snapshot = {
             "corpus_sha256": corpus,
             "source_revision": "b" * 40,
             "source_worktree_dirty": False,
             "index": {"state": "available", "corpus_sha256": corpus,
+                      "source_revision": "d" * 40, "source_worktree_dirty": "0",
                       "embedding_model": "test/model", "embedding_dimensions": 8},
         }
+        snapshot["index"].update(index_overrides or {})
         snapshot.update(snapshot_overrides or {})
         evidence = evidence or {
             "evidence_ref": "ev1_abcdefghijklmnopqrstuvwx",
             "path": "knowledge/a.md",
             "content_sha256": "c" * 64,
+            "line_range": {"start": 1, "end": 2, "unit": "source_line"},
         }
-        read_result = read_result or {
-            "status": "ok", **evidence,
-            "line_range": {"start": 1, "end": 2},
-        }
+        if read_result is None:
+            read_result = {key: evidence[key] for key in
+                           ("evidence_ref", "path", "content_sha256") if key in evidence}
+            read_result["status"] = "ok"
+            if evidence.get("selector") is not None:
+                read_result.update({
+                    "selector": evidence["selector"],
+                    "record": {"id": evidence["selector"].split("=", 1)[1], "value": "content"},
+                })
+            else:
+                line_range = evidence.get("line_range")
+                read_result.update({
+                    "line_range": dict(line_range) if isinstance(line_range, dict) else line_range,
+                    "text": "read content", "truncated": False,
+                })
 
         class Client:
             read_calls = 0
@@ -174,7 +189,8 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
         expected = {
             "status": "ok", "evidence_ref": "ev1_abcdefghijklmnopqrstuvwx",
             "path": "knowledge/a.md", "content_sha256": "c" * 64,
-            "line_range": {"start": 1, "end": 2},
+            "line_range": {"start": 1, "end": 2, "unit": "source_line"},
+            "text": "read content",
         }
         variants = {
             "wrong evidence_ref": {**expected, "evidence_ref": "ev1_zyxwvutsrqponmlkjihgfedc"},
@@ -198,6 +214,7 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
         expected = {
             "evidence_ref": "ev1_abcdefghijklmnopqrstuvwx",
             "path": "knowledge/a.md", "content_sha256": "c" * 64,
+            "line_range": {"start": 1, "end": 2, "unit": "source_line"},
         }
         for field in ("path", "content_sha256"):
             with self.subTest(field=field):
@@ -210,22 +227,118 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
                 self.assertTrue(any(failure["check"] == "evidence_identity"
                                     for failure in report["failures"]))
 
+    def test_text_read_requires_nonempty_content_and_matching_source_range(self):
+        expected = {
+            "status": "ok", "evidence_ref": "ev1_abcdefghijklmnopqrstuvwx",
+            "path": "knowledge/a.md", "content_sha256": "c" * 64,
+            "line_range": {"start": 1, "end": 2, "unit": "source_line"},
+            "text": "read content", "truncated": False,
+        }
+        variants = {
+            "empty text": {**expected, "text": "  \n"},
+            "missing text": {key: value for key, value in expected.items() if key != "text"},
+            "missing range": {key: value for key, value in expected.items() if key != "line_range"},
+            "wrong start": {**expected, "line_range": {"start": 2, "end": 2, "unit": "source_line"}},
+            "end beyond search": {**expected, "line_range": {"start": 1, "end": 3, "unit": "source_line"}},
+            "reversed range": {**expected, "line_range": {"start": 2, "end": 1, "unit": "source_line"}},
+            "partial without truncation": {
+                **expected, "line_range": {"start": 1, "end": 1, "unit": "source_line"},
+            },
+        }
+        for label, read_result in variants.items():
+            with self.subTest(result=label):
+                report, _ = self._run_sparse_sample(read_result)
+                self.assertEqual(report["status"], "FAIL")
+                self.assertEqual(report["rows"][0]["read_status"], "invalid_payload")
+                self.assertEqual(report["totals"]["readable_evidence_count"], 0)
+                self.assertTrue(any(failure["check"] == "evidence_payload"
+                                    for failure in report["failures"]))
+
+        truncated = {
+            **expected, "line_range": {"start": 1, "end": 1, "unit": "source_line"},
+            "truncated": True,
+        }
+        report, _ = self._run_sparse_sample(truncated)
+        self.assertEqual(report["status"], "PARTIAL")
+        self.assertEqual(report["rows"][0]["read_status"], "ok")
+
+    def test_structured_read_requires_matching_selector_and_nonempty_record(self):
+        evidence = {
+            "evidence_ref": "ev1_abcdefghijklmnopqrstuvwx",
+            "path": "knowledge/duo.json", "content_sha256": "c" * 64,
+            "selector": "id=duo", "line_range": None,
+        }
+        expected = {
+            "status": "ok", "evidence_ref": evidence["evidence_ref"],
+            "path": evidence["path"], "content_sha256": evidence["content_sha256"],
+            "selector": "id=duo", "record": {"id": "duo", "range": "120-240"},
+        }
+        valid, _ = self._run_sparse_sample(expected, evidence=evidence)
+        self.assertEqual(valid["status"], "PARTIAL")
+        self.assertEqual(valid["failures"], [])
+
+        variants = {
+            "wrong selector": {**expected, "selector": "id=other"},
+            "missing selector": {key: value for key, value in expected.items() if key != "selector"},
+            "missing record": {key: value for key, value in expected.items() if key != "record"},
+            "empty record": {**expected, "record": {}},
+            "id only": {**expected, "record": {"id": "duo", "range": "  "}},
+            "record id mismatch": {**expected, "record": {"id": "other", "range": "120-240"}},
+        }
+        for label, read_result in variants.items():
+            with self.subTest(result=label):
+                report, _ = self._run_sparse_sample(read_result, evidence=evidence)
+                self.assertEqual(report["status"], "FAIL")
+                self.assertEqual(report["rows"][0]["read_status"], "invalid_payload")
+                self.assertEqual(report["totals"]["readable_evidence_count"], 0)
+                self.assertTrue(any(failure["check"] == "evidence_payload"
+                                    for failure in report["failures"]))
+
+    def test_search_payload_requires_selector_or_source_line_range(self):
+        evidence = {
+            "evidence_ref": "ev1_abcdefghijklmnopqrstuvwx",
+            "path": "knowledge/a.md", "content_sha256": "c" * 64,
+        }
+        for label, malformed in (
+            ("no selector or range", evidence),
+            ("invalid selector", {**evidence, "selector": "id=bad value", "line_range": None}),
+        ):
+            with self.subTest(result=label):
+                report, client = self._run_sparse_sample(evidence=malformed)
+                self.assertEqual(report["status"], "FAIL")
+                self.assertEqual(report["rows"][0]["read_status"], "invalid_search_evidence")
+                self.assertEqual(client.read_calls, 0)
+                self.assertTrue(any(failure["check"] == "evidence_payload"
+                                    for failure in report["failures"]))
+
     def test_snapshot_requires_clean_worktree_and_full_source_revision(self):
         valid, _ = self._run_sparse_sample()
         self.assertEqual(valid["status"], "PARTIAL")
         self.assertEqual(valid["failures"], [])
 
-        for dirty in (None, True, "false", 0):
+        for dirty in (None, True, "false", 0, [], {}):
             with self.subTest(source_worktree_dirty=dirty):
                 report, _ = self._run_sparse_sample(
                     snapshot_overrides={"source_worktree_dirty": dirty})
                 self.assertTrue(any(failure["check"] == "source_worktree"
                                     for failure in report["failures"]))
-        for revision in (None, "", " ", "unknown", "abc"):
+        for revision in (None, "", " ", "unknown", "abc", 1, [], {}, "g" * 40):
             with self.subTest(source_revision=revision):
                 report, _ = self._run_sparse_sample(
                     snapshot_overrides={"source_revision": revision})
                 self.assertTrue(any(failure["check"] == "source_revision"
+                                    for failure in report["failures"]))
+        for revision in (None, "", "unknown", 1, [], {}, "g" * 40):
+            with self.subTest(index_source_revision=revision):
+                report, _ = self._run_sparse_sample(
+                    index_overrides={"source_revision": revision})
+                self.assertTrue(any(failure["check"] == "index_source_revision"
+                                    for failure in report["failures"]))
+        for dirty in (None, True, False, 0, "1", "false", [], {}):
+            with self.subTest(index_source_worktree_dirty=dirty):
+                report, _ = self._run_sparse_sample(
+                    index_overrides={"source_worktree_dirty": dirty})
+                self.assertTrue(any(failure["check"] == "index_source_worktree"
                                     for failure in report["failures"]))
 
     def test_decode_tool_result_parses_json_text(self):
@@ -372,6 +485,7 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
                 mode = "sparse"
                 metadata = {
                     "state": "available", "corpus_sha256": "a" * 64,
+                    "source_revision": "b" * 40, "source_worktree_dirty": "0",
                     "embedding_model": "model", "embedding_dimensions": 8,
                     "schema_version": 1, "chunker_version": "v1",
                 }
