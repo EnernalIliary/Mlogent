@@ -113,7 +113,7 @@ class McpKnowledgeAccess(unittest.TestCase):
     def test_keyword_all_read_rejects_changed_retrieval_corpus(self):
         with tempfile.TemporaryDirectory(prefix="mlog-kb-all-") as directory:
             source = Path(directory) / "reference.md"
-            source.write_text("stable evidence\\n", encoding="utf-8")
+            source.write_text("stable evidence\n", encoding="utf-8")
             index = {"state": "missing", "corpus_sha256": None, "source_revision": None,
                      "schema_version": None, "chunker_version": None}
             snapshot = {
@@ -130,11 +130,11 @@ class McpKnowledgeAccess(unittest.TestCase):
 
             live = {**snapshot, "_allowed_paths": {}}
             changed_retrieval = {"scope": "keyword_all", "corpus_sha256": "d" * 64}
-            with patch.object(queries, "_knowledge_snapshot", return_value=live), \\
-                    patch.object(queries, "_keyword_snapshot",
-                                 return_value=(changed_retrieval, {"docs/reference.md": source})), \\
-                    patch.object(queries, "_trusted_path", return_value=source):
-                read = queries.knowledge({"action": "read", "evidence_ref": ref})
+            with patch.object(queries, "_knowledge_snapshot", return_value=live):
+                with patch.object(queries, "_keyword_snapshot",
+                                  return_value=(changed_retrieval, {"docs/reference.md": source})):
+                    with patch.object(queries, "_trusted_path", return_value=source):
+                        read = queries.knowledge({"action": "read", "evidence_ref": ref})
             self.assertEqual(read["error"]["code"], "stale_evidence")
 
     def test_structured_exact_record_uses_selector_without_invented_lines(self):
