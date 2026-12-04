@@ -205,8 +205,8 @@ def dispatch(payload, profile="runner", principal="static", apps=None):
             _res["tools"] = ACL.filter_tools(profile, _res["tools"])
             if apps is not None:
                 _res["tools"] = apps.decorate(_res["tools"], lambda name: ACL.allows(profile, name))
+            _res["tools"] = [ACL.public_tool(tool, profile=profile) for tool in _res["tools"]]
             if profile == "reader":
-                _res["tools"] = [ACL.public_tool(tool) for tool in _res["tools"]]
                 for index, tool in enumerate(_res["tools"]):
                     if tool.get("name") == "mlog_extract":
                         schema = tool["inputSchema"]

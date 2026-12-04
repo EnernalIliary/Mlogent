@@ -504,7 +504,8 @@ TOOLS = [
                        "when the local index or embedding runtime is unavailable. Existing "
                        "full responses remain the default. Opt in to response_mode=compact "
                        "for bounded evidence references and action=read for a verified "
-                       "source window. kind=code searches tracked Python AST symbols only.",
+                       "source window. kind=code searches tracked Python AST symbols only and "
+                       "requires the repo_code profile permission (false by default for readers).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -515,7 +516,8 @@ TOOLS = [
                 "k": {"type": "integer", "description": "hits, default 6 for full and 3 for compact"},
                 "kind": {"type": "string", "enum": ["knowledge", "all", "code"],
                          "description": "knowledge = articles only (default); "
-                                        "all = also reviewed technical docs; code = tracked Python AST symbols"},
+                                        "all = also reviewed technical docs; code = tracked Python AST symbols "
+                                        "(requires repo_code permission; unavailable to readers by default)"},
                 "version": {"type": "string", "description": "optional Mindustry version filter, e.g. v160.7"},
                 "domain": {"type": "string", "description": "optional knowledge domain filter"},
                 "status": {"type": "string", "description": "optional document status filter"},

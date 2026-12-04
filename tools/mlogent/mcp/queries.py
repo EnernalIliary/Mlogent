@@ -406,6 +406,14 @@ def _lookup_reference(ref: str) -> dict | None:
         return dict(entry)
 
 
+def evidence_scope(ref: str | None) -> str | None:
+    """Return only the scope of a live evidence ref for authorization checks."""
+    if not isinstance(ref, str):
+        return None
+    entry = _lookup_reference(ref)
+    return entry.get("scope") if entry else None
+
+
 def _selector_value(selector: str | None) -> str | None:
     if selector is None:
         return None

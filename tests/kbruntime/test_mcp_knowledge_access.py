@@ -179,6 +179,67 @@ class McpKnowledgeAccess(unittest.TestCase):
                     self.assertNotIn("EXTERNAL_AST_SECRET", json.dumps(result))
                     self.assertEqual(result["status"], "no_hits")
 
+    def test_repo_ast_cache_invalidates_same_size_same_timestamp_edits(self):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-cache-") as directory:
+            root = Path(directory)
+            source = root / "cache_fixture.py"
+            source.write_text("def alpha_name():\n    return 1\n", encoding="utf-8")
+            self.assertTrue(repo_index.search("alpha_name", root=root))
+            before = source.stat()
+
+            source.write_text("def bravo_name():\n    return 1\n", encoding="utf-8")
+            os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns))
+            after = source.stat()
+            self.assertEqual(after.st_size, before.st_size)
+            self.assertEqual(after.st_mtime_ns, before.st_mtime_ns)
+            self.assertFalse(repo_index.search("alpha_name", root=root))
+            self.assertTrue(repo_index.search("bravo_name", root=root))
+
+    def test_reader_cannot_search_or_read_repository_code(self):
+        _, listed = mlog_mcp_http_profiles.dispatch(
+            {"jsonrpc": "2.0", "id": 31, "method": "tools/list"},
+            profile="reader", principal="reader-code-test")
+        kb_tool = next(tool for tool in listed["result"]["tools"] if tool["name"] == "mlog_kb")
+        self.assertEqual(kb_tool["inputSchema"]["properties"]["kind"]["enum"],
+                         ["knowledge", "all"])
+
+        runner_search = {"jsonrpc": "2.0", "id": 32, "method": "tools/call",
+                         "params": {"name": "mlog_kb", "arguments": {
+                             "query": "def knowledge", "kind": "code",
+                             "response_mode": "compact", "k": 1}}}
+        _, runner_reply = mlog_mcp_http_profiles.dispatch(
+            runner_search, profile="runner", principal="runner-code-test")
+        runner_data = json.loads(runner_reply["result"]["content"][0]["text"])
+        self.assertTrue(runner_data["hits"])
+        code_ref = runner_data["hits"][0]["evidence_ref"]
+
+        runner_read = {"jsonrpc": "2.0", "id": 35, "method": "tools/call",
+                       "params": {"name": "mlog_kb", "arguments": {
+                           "action": "read", "evidence_ref": code_ref}}}
+        _, runner_read_reply = mlog_mcp_http_profiles.dispatch(
+            runner_read, profile="runner", principal="runner-code-test")
+        runner_read_data = json.loads(runner_read_reply["result"]["content"][0]["text"])
+        self.assertEqual(runner_read_data["status"], "ok")
+        self.assertIn("def knowledge", runner_read_data["text"])
+
+        for response_mode in ("full", "compact"):
+            search = {"jsonrpc": "2.0", "id": 33, "method": "tools/call",
+                      "params": {"name": "mlog_kb", "arguments": {
+                          "query": "def knowledge", "kind": "code",
+                          "response_mode": response_mode}}}
+            _, denied = mlog_mcp_http_profiles.dispatch(
+                search, profile="reader", principal="reader-code-test")
+            self.assertEqual(denied["error"]["code"], -32602)
+            self.assertNotIn("def knowledge", json.dumps(denied))
+
+        read = {"jsonrpc": "2.0", "id": 34, "method": "tools/call",
+                "params": {"name": "mlog_kb", "arguments": {
+                    "action": "read", "evidence_ref": code_ref}}}
+        _, denied_read = mlog_mcp_http_profiles.dispatch(
+            read, profile="reader", principal="reader-code-test")
+        self.assertEqual(denied_read["error"]["code"], -32602)
+        self.assertIn("not authorized", denied_read["error"]["message"])
+
     def test_stdio_and_reader_http_keep_the_same_search_read_contract(self):
         def call_handle(request):
             collected = []

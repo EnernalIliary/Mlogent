@@ -98,14 +98,16 @@ python tools/mlog_mcp_http_profiles.py --bind 127.0.0.1 --port 8765 --token "$ML
 {
   "static_profile": "runner",
   "profiles": {
-    "reader": {"label": "只读", "rpm": 30, "tools": ["mlog_doctor", "mlog_check"]},
-    "runner": {"label": "全权", "rpm": 120, "tools": ["*"]}
+    "reader": {"label": "只读", "rpm": 30, "repo_code": false, "tools": ["mlog_doctor", "mlog_check"]},
+    "runner": {"label": "全权", "rpm": 120, "repo_code": true, "tools": ["*"]}
   },
   "users": [
     {"name": "guest", "profile": "reader", "password_sha256": "<sha256>"}
   ]
 }
 ```
+
+`repo_code` 是单独的工作树 Python 源码权限：默认 `reader=false`、`runner=true`，自定义 profile 默认关闭。只有同时允许调用 `mlog_kb` 且设置 `repo_code=true` 的 profile 才能使用 `kind=code` 或读取 `repo_python_ast` 证据；Reader 默认仍可搜索知识库并读取知识证据。Reader 的 `tools/list` 会隐藏 `kind=code`，服务端也会再次校验搜索和证据读取权限。
 
 设置 `MLOG_OAUTH_PASSWORD` 后会启用 OAuth 2.1 授权码 + PKCE、动态客户端注册和刷新令牌。
 OAuth 登录口令通过 `users` 表匹配，环境变量中的 `MLOG_OAUTH_PASSWORD` 对应 `runner` 档。

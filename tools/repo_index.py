@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 from functools import lru_cache
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -52,11 +53,12 @@ def _files(root: Path) -> list[Path]:
 
 
 def _stamp(root: Path) -> tuple:
+    """Fingerprint indexed source bytes, independent of filesystem timestamps."""
     rows = []
     for path in _files(root):
         try:
-            st = path.stat()
-            rows.append((path.as_posix(), st.st_size, st.st_mtime_ns))
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            rows.append((path.as_posix(), digest))
         except OSError:
             pass
     return tuple(rows)

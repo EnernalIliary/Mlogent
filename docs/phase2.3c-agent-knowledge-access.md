@@ -8,13 +8,13 @@ Scope: the opt-in `mlog_kb` Search → Read flow in Issue #7. This work does not
 
 ### Existing contract and routes
 
-- `tools/mlog_mcp.py::TOOLS` advertises `mlog_kb` with `query` required and optional `k`, `kind=knowledge|all`, `version`, `domain`, `status`, and `rerank`. `HANDLERS["mlog_kb"]` dispatches to `tools/mlogent/mcp/queries.py::knowledge`.
-- Stdio and HTTP share `mlog_mcp.handle`. The HTTP route in `tools/mlog_mcp_http_profiles.py::dispatch` applies the profile ACL, argument-size/rate limits, and `mlog_resource_scheduler` before calling the same handler. The `reader` profile permits `mlog_kb` and `mlog_fetch`; local stdio has no HTTP profile ACL.
+- `tools/mlog_mcp.py::TOOLS` advertises `mlog_kb` with `query` required and optional `k`, `kind=knowledge|all|code`, `version`, `domain`, `status`, and `rerank`. `kind=code` additionally requires the caller's `repo_code` profile permission. `HANDLERS["mlog_kb"]` dispatches to `tools/mlogent/mcp/queries.py::knowledge`.
+- Stdio and HTTP share `mlog_mcp.handle`. The HTTP route in `tools/mlog_mcp_http_profiles.py::dispatch` applies the profile ACL, argument-size/rate limits, and `mlog_resource_scheduler` before calling the same handler. The `reader` profile permits `mlog_kb` and `mlog_fetch`, but its `repo_code` capability defaults to false: it cannot search `kind=code` or read `repo_python_ast` evidence. Local stdio has no HTTP profile ACL.
 - The HTTP reader `tools/list` advertises `mlog_kb` and `mlog_fetch`. The normal MCP initialize response advertises tools, not a knowledge resource/read API. MCP Apps resources are a separate opt-in UI path.
 - `mlog_fetch` reads a prior call's in-memory artifact reference. It is not a corpus-file reader. `_workspace_input_path` safely resolves the existing `.mlog`/`.msch` inputs, but is not a knowledge article read API.
 - Query order is structured exact facts first, then indexed retrieval when `out/_kb/kb.sqlite3` exists, otherwise dependency-free `kb_grep`. An installed index uses sparse FTS when embedding libraries/models are absent; it uses hybrid dense+FTS when they are available, and falls back to sparse if hybrid search fails. Structured `unknown`, `ambiguous`, and `not_found` outcomes are returned directly rather than guessed from semantic hits.
 - The `score` produced by indexed retrieval is RRF rank, and `sim` is cosine similarity. Neither is a calibrated confidence. Structured results carry their own status, version, unit, source, and confidence metadata.
-- `tools/repo_index.py::search(query, k, root=...)` is the existing Python AST symbol index. `tools/kb.py search --kind code` uses it; the current `mlog_kb` MCP schema does not expose it. The index covers tracked Python files, not a complete Mindcode/mlog call graph.
+- `tools/repo_index.py::search(query, k, root=...)` is the existing Python AST symbol index. `tools/kb.py search --kind code` and opt-in `mlog_kb` `kind=code` use it. The HTTP profile must explicitly grant `repo_code` (default: runner only); the index covers tracked Python files, not a complete Mindcode/mlog call graph.
 
 ### Baseline environment
 
@@ -92,5 +92,5 @@ The SDK's combined byte totals are about 0.8% above the current C1 transports. T
 
 - The real 512-dimensional index path and final-answer quality run remain blocked by the missing `out/_kb/kb.sqlite3`, `KB_LIBS`, and BGE model cache. The results above are keyword-fallback measurements only.
 - No mixed or replacement corpus snapshot was created. The active index remains untouched.
-- The existing 56 knowledge-specific CI checks are unchanged in scope and passed locally. C1 adds its 12 contract regressions; the isolated C0.1 Spike has a separate Ubuntu job with its own hash-pinned dependencies. GitHub Actions results remain pending until the PR runs.
-- No production MCP server switch, SDK runtime dependency, authentication behavior change, B2 work, or Semantic Core change is part of this PR.
+- The existing 56 knowledge-specific CI checks remain unchanged in scope. C1 has 16 regressions covering Search → Read, Reader code denial, and AST path/cache safety; the isolated C0.1 Spike has a separate Ubuntu job with its own hash-pinned dependencies.
+- No production MCP server switch or SDK runtime dependency is introduced. The only authorization change is the explicit `repo_code` capability for the new code-search/read path; existing knowledge access remains available to Reader. B2 and Semantic Core are out of scope.
