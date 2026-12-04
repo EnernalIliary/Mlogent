@@ -70,6 +70,7 @@ class McpKnowledgeAccess(unittest.TestCase):
             patch.object(kb, "DOC_FILES", ()),
             patch.object(kb, "DOC_GLOBS", ()),
             patch.object(kb, "EXCLUDE_DIRS", frozenset()),
+            patch.object(kb, "_rel", side_effect=lambda path: path.relative_to(root).as_posix()),
             patch.object(kb, "_corpus", side_effect=corpus),
         ]
         return patches, good, missing, db
