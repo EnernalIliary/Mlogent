@@ -174,7 +174,9 @@ class McpKnowledgeAccess(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="mlog-kb-link-") as directory:
             link = Path(directory) / "outside.md"
             try:
-                link.symlink_to("/etc/passwd")
+                # A real existing target makes the check deterministic on
+                # Windows too, where /etc/passwd is not a valid file path.
+                link.symlink_to(kb.ROOT / "README.md")
             except OSError as exc:
                 self.skipTest(f"symlink creation is unavailable on this runner: {exc}")
             with patch.object(kb, "_corpus", return_value=[(link, "doc")]):
