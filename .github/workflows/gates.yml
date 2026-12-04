@@ -37,10 +37,17 @@ jobs:
           )
           sys.stdout.write(result.stdout)
           sys.stderr.write(result.stderr)
-          for line in result.stdout.splitlines():
+          detail_lines = (result.stdout + "\n" + result.stderr).splitlines()
+          for line in detail_lines:
               match = re.fullmatch(r"(MISSING|UNLISTED|DIFF)\s+(.+)", line)
               if match:
                   print(f"::error file={match.group(2)}::{match.group(1)} in MANIFEST.repo.sha256")
+          if result.returncode:
+              for line in detail_lines:
+                  if line.strip():
+                      print(f"::error::{line}")
+              if not any(line.strip() for line in detail_lines):
+                  print(f"::error::check_manifest.py exited with status {result.returncode} without output")
           raise SystemExit(result.returncode)
           PY
 
