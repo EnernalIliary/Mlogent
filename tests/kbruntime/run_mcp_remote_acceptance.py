@@ -177,6 +177,11 @@ def load_samples(path: Path, limit: int) -> tuple[list[dict], bytes]:
             raise ValueError("only Calibration rows with validation_used=false are accepted")
         if not isinstance(row.get("sample_id"), str) or not isinstance(row.get("query"), str):
             raise ValueError("Calibration row is missing sample_id or query")
+        digest = row.get("b2_corpus_sha256")
+        if not isinstance(digest, str) or len(digest) != 64:
+            raise ValueError("Calibration row is missing its B2 corpus SHA-256")
+    if len({row["b2_corpus_sha256"] for row in rows}) != 1:
+        raise ValueError("Calibration rows do not share one B2 corpus snapshot")
     return rows[:limit], raw
 
 
@@ -198,6 +203,8 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
     full_bytes = search_bytes = read_bytes = 0
     full_ms, search_ms, read_ms = [], [], []
     index_meta = None
+    source_snapshot = None
+    expected_corpus_sha256 = samples[0]["b2_corpus_sha256"]
 
     for sample in samples:
         sid, query = sample["sample_id"], sample["query"]
@@ -225,6 +232,22 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
 
         snapshot = compact.get("snapshot") if isinstance(compact.get("snapshot"), dict) else {}
         index = snapshot.get("index") if isinstance(snapshot.get("index"), dict) else {}
+        identity = {
+            "corpus_sha256": snapshot.get("corpus_sha256"),
+            "source_revision": snapshot.get("source_revision"),
+            "source_worktree_dirty": snapshot.get("source_worktree_dirty"),
+        }
+        if source_snapshot is None:
+            source_snapshot = identity
+        elif identity != source_snapshot:
+            failures.append({"sample_id": sid, "check": "snapshot_consistency",
+                             "reason": "source snapshot changed during the remote run"})
+        if identity["corpus_sha256"] != expected_corpus_sha256:
+            failures.append({"sample_id": sid, "check": "b2_corpus_binding",
+                             "reason": "remote source corpus does not match the frozen B2 slice"})
+        if identity["source_worktree_dirty"] is True:
+            failures.append({"sample_id": sid, "check": "source_worktree",
+                             "reason": "remote source worktree is dirty"})
         if index_meta is None and index:
             index_meta = {key: index.get(key) for key in (
                 "state", "corpus_sha256", "embedding_model", "embedding_dimensions",
@@ -232,13 +255,16 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
         if mode != "structured" and index.get("state") != "available":
             failures.append({"sample_id": sid, "check": "active_index",
                              "reason": "indexed retrieval did not report an available index"})
+        if mode != "structured" and index.get("corpus_sha256") != identity["corpus_sha256"]:
+            failures.append({"sample_id": sid, "check": "index_corpus_binding",
+                             "reason": "active index corpus does not match source snapshot"})
         try:
             dimensions = int(index.get("embedding_dimensions") or 0)
         except (TypeError, ValueError):
             dimensions = 0
-        if mode != "structured" and dimensions <= 0:
+        if mode != "structured" and (dimensions <= 0 or not index.get("embedding_model")):
             failures.append({"sample_id": sid, "check": "vector_metadata",
-                             "reason": "index metadata has no positive embedding dimension"})
+                             "reason": "index metadata lacks an embedding model or positive dimension"})
 
         ref, evidence = evidence_reference(compact)
         read_status, n_read, t_read = "not_attempted", 0, None
@@ -281,6 +307,9 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
             "read_latency_ms": round(t_read, 2) if t_read is not None else None,
         })
 
+    if expected_mode and modes.get(expected_mode, 0) == 0:
+        failures.append({"check": "expected_mode_exercised",
+                         "reason": "no query exercised the expected retrieval mode"})
     compact_total = search_bytes + read_bytes
     savings = (full_bytes - compact_total) / full_bytes * 100 if full_bytes else None
     complete = len(rows) == len(samples)
@@ -291,6 +320,8 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "status": status,
         "expected_mode": expected_mode,
+        "expected_b2_corpus_sha256": expected_corpus_sha256,
+        "observed_source_snapshot": source_snapshot,
         "scope": "real remote HTTP MCP retrieval only; no answer generation",
         "server": {"name": (server.get("serverInfo") or {}).get("name"),
                    "version": (server.get("serverInfo") or {}).get("version"),
