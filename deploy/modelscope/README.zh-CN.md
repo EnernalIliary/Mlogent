@@ -39,7 +39,7 @@ Remote 对 Mlogent 仍然**未验证**。只有 Endpoint 被接受，并且 OAut
 
 ## Playground 源码阻塞
 
-现有网站地址为 <https://mcp.iliary.life/>。本地检查已定位线上静态站点的部署目录，但该目录不是 Git checkout，不能据此确认权威源码仓库。当前本地工作区及已检查的 `IliaryLS/Mlogent`、`IliaryLS/Mlogent-Ops` 仓库中，均未找到通用首页前端源码。
+现有网站地址为 <https://mcp.iliary.life/>。Mlogent 项目源码仓库已明确为 <https://github.com/IliaryLS/Mlogent>。尚未确认的仅是线上 `/www/wwwroot/mlogent-site` 通用首页部署产物，究竟由该仓库中的哪个目录/构建目标生成，还是由其他位置单独维护。部署目录本身不是 Git checkout，不能直接反推出源码路径；目前检查的本地工作区以及 `IliaryLS/Mlogent`、`IliaryLS/Mlogent-Ops` 仓库中，尚未定位到权威的通用首页前端路径。
 
 Mlogent 当前 checkout 有 OAuth/MCP 后端（`tools/mlog_oauth.py`、`tools/mlog_mcp_http_profiles.py`）和 MCP Apps 页面 `tools/mlogent/mcp/ui/`（`dashboard.html`、`signature.html`、`style.css`、`app.js`）。`apps.py` 将这些页面注册为 `ui://` 资源；`app.js` 通过 `parent.postMessage` 和 `ui/initialize` 与 MCP 客户端宿主通信。它们是 MCP Apps，不是通用网站页面源码，不能伪装成浏览器 Playground。OAuth 同意页由 `tools/mlog_oauth.py` 动态生成，也不是网站首页。找到权威首页源码路径前，无法安全地集成通用 Playground。本草案不会新建第二个网站，也不重复实现 MCP Apps。
 
@@ -49,7 +49,7 @@ Mlogent 当前 checkout 有 OAuth/MCP 后端（`tools/mlog_oauth.py`、`tools/ml
 2. 先验证 ModelScope 是否接受 Mlogent Endpoint，并完成逐用户 OAuth/MCP 全链路测试，再将 Remote 标记为集成通过。
 3. 除非有文档和测试证明逐用户身份委托能保留 Mlogent ACL 与配额，否则 Hosted 始终保持 BLOCKED。
 4. 只有仍然需要 Stdio 分发时，才继续构建并运行 Mlogent STDIO 包；平台支持不等于服务验证通过。
-5. 找到通用网站权威源码仓库后再实现 Playground，不得用 MCP Apps 或 OAuth 同意页替代。
+5. 在已确认的 Mlogent 项目仓库中定位通用首页源码路径/构建目标（或确认它是否单独维护）后再实现 Playground，不得用 MCP Apps 或 OAuth 同意页替代。
 6. 未经单独明确授权，不公开发布、不创建付费 Hosted 实例，也不修改生产服务。
 
 ## 连接与权限说明
