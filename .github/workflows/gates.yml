@@ -25,7 +25,24 @@ jobs:
           python-version: "3.11"
 
       - name: Repo integrity (tools / tests / rules)
-        run: python tools/check_manifest.py
+        run: |
+          python - <<'PY'
+          import re
+          import subprocess
+          import sys
+
+          result = subprocess.run(
+              [sys.executable, "tools/check_manifest.py"],
+              capture_output=True, text=True, encoding="utf-8", errors="replace",
+          )
+          sys.stdout.write(result.stdout)
+          sys.stderr.write(result.stderr)
+          for line in result.stdout.splitlines():
+              match = re.fullmatch(r"(MISSING|UNLISTED|DIFF)\s+(.+)", line)
+              if match:
+                  print(f"::error file={match.group(2)}::{match.group(1)} in MANIFEST.repo.sha256")
+          raise SystemExit(result.returncode)
+          PY
 
       - name: Golden corpus (blueprints byte-for-byte)
         run: python tests/run_tests.py
