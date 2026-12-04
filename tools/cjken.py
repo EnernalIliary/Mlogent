@@ -46,6 +46,19 @@ ROW = re.compile(r"^\|([^|]*)\|([^|]*)\|")
 
 _CACHE: dict[str, dict[str, list[str]]] = {}
 
+# Controlled domain terms that are used in Knowledge prose but are not present
+# as table entries in the generated game-name data. Keep these narrow and
+# append-only: they broaden retrieval recall without rewriting the user's
+# wording. Phrase aliases take precedence over their component words because
+# ``matches`` uses longest-match, non-overlapping spans.
+_CONTROLLED_TERMS = (
+    ("熔渣加热器", ("slag-heater",)),
+    ("贴着", ("adjacent",)),
+    ("相邻", ("adjacent",)),
+    ("同队", ("same-team",)),
+    ("热量", ("heat",)),
+)
+
 
 def _clean(text: str) -> str:
     return text.replace("`", "").replace("*", "").strip()
@@ -132,6 +145,9 @@ def table(force: bool = False) -> dict[str, list[str]]:
         t: dict[str, list[str]] = {}
         _from_glossary(t)
         _from_aliases(t)
+        for chinese, english_forms in _CONTROLLED_TERMS:
+            for english in english_forms:
+                _add(t, chinese, english)
         _CACHE[key] = t
     return _CACHE[key]
 

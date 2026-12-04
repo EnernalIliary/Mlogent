@@ -1,0 +1,193 @@
+{
+  "schema": "mlogent-sparse-calibration-recall-evaluation/v1",
+  "database_metadata": {
+    "source_revision": "40f0e2cef5e057b31061385d6f4bd705a34a3f4f",
+    "source_worktree_dirty": "0",
+    "corpus_manifest_sha256": "6319a0a6bb8a73068c811074a972de7d37cb3182b7b4fa70a1b715b5aeb41e99",
+    "embedding_model": "BAAI/bge-small-zh-v1.5",
+    "embedding_dimensions": "512",
+    "schema_version": "2"
+  },
+  "scope": {
+    "evaluation_split": "calibration",
+    "validation_evaluated": false,
+    "calibration_raw_count": 132,
+    "calibration_metric_eligible_count": 131
+  },
+  "calibration_sparse_path_metrics": {
+    "baseline_without_controlled_terms": {
+      "row_count": 131,
+      "target_row_count": 129,
+      "no_target_row_count": 2,
+      "hit_at_1": 0.4186046511627907,
+      "precision_at_1": 0.4186046511627907,
+      "recall_at_1": 0.375968992248062,
+      "hit_at_3": 0.689922480620155,
+      "precision_at_3": 0.2687338501291987,
+      "recall_at_3": 0.6343669250645996,
+      "hit_at_6": 0.8372093023255814,
+      "precision_at_6": 0.16666666666666674,
+      "recall_at_6": 0.7803617571059431,
+      "mrr": 0.571059431524548,
+      "retrieved_path_candidates_at_6": 662,
+      "unmatched_path_candidates_at_6": 533,
+      "unmatched_candidate_rate_at_6": 0.8051359516616314,
+      "no_target_rows_with_hits": [
+        "BENCH.0218"
+      ],
+      "per_label": {
+        "answerable": {
+          "target_row_count": 80,
+          "hit_at_6": 0.875,
+          "recall_at_6": 0.8020833333333333
+        },
+        "unsupported": {
+          "target_row_count": 29,
+          "hit_at_6": 0.7931034482758621,
+          "recall_at_6": 0.7586206896551724
+        },
+        "ambiguous": {
+          "target_row_count": 20,
+          "hit_at_6": 0.75,
+          "recall_at_6": 0.725
+        }
+      }
+    },
+    "with_controlled_terms": {
+      "row_count": 131,
+      "target_row_count": 129,
+      "no_target_row_count": 2,
+      "hit_at_1": 0.43410852713178294,
+      "precision_at_1": 0.43410852713178294,
+      "recall_at_1": 0.39147286821705424,
+      "hit_at_3": 0.7054263565891473,
+      "precision_at_3": 0.2739018087855295,
+      "recall_at_3": 0.6498708010335918,
+      "hit_at_6": 0.8527131782945736,
+      "precision_at_6": 0.16925064599483214,
+      "recall_at_6": 0.7958656330749353,
+      "mrr": 0.5865633074935402,
+      "retrieved_path_candidates_at_6": 674,
+      "unmatched_path_candidates_at_6": 543,
+      "unmatched_candidate_rate_at_6": 0.8056379821958457,
+      "no_target_rows_with_hits": [
+        "BENCH.0218"
+      ],
+      "per_label": {
+        "answerable": {
+          "target_row_count": 80,
+          "hit_at_6": 0.875,
+          "recall_at_6": 0.8020833333333333
+        },
+        "unsupported": {
+          "target_row_count": 29,
+          "hit_at_6": 0.7931034482758621,
+          "recall_at_6": 0.7586206896551724
+        },
+        "ambiguous": {
+          "target_row_count": 20,
+          "hit_at_6": 0.85,
+          "recall_at_6": 0.825
+        }
+      }
+    },
+    "changed_rows": [
+      {
+        "sample_id": "AMB-V1-005",
+        "label": "ambiguous",
+        "target_hit_before": false,
+        "target_hit_after": true,
+        "added_paths": [
+          "knowledge/02-world/W05-heat.md",
+          "knowledge/GLOSSARY.md",
+          "knowledge/02-world/W15-name-blocks-combat.md",
+          "knowledge/02-world/W10-storage.md",
+          "knowledge/02-world/W04-liquids.md",
+          "knowledge/02-world/W09-terrain.md"
+        ],
+        "dropped_paths": []
+      },
+      {
+        "sample_id": "AMB-V1-006",
+        "label": "ambiguous",
+        "target_hit_before": false,
+        "target_hit_after": true,
+        "added_paths": [
+          "knowledge/02-world/W05-heat.md",
+          "knowledge/03-combat/C02-turrets.md",
+          "knowledge/02-world/W15-name-blocks-combat.md",
+          "knowledge/02-world/W02-crafting-recipes.md",
+          "knowledge/GLOSSARY.md",
+          "knowledge/08-evidence/CHEAT.md"
+        ],
+        "dropped_paths": []
+      }
+    ]
+  },
+  "existing_golden_benchmark_sparse_metrics": {
+    "baseline_without_controlled_terms": {
+      "questions_with_gold_paths": 25,
+      "questions_without_retrieval_gold_paths": 1,
+      "hit_at_1": 0.28,
+      "hit_at_6": 0.64,
+      "precision_at_6": 0.10666666666666665,
+      "recall_at_6": 0.64,
+      "mrr": 0.3933333333333333,
+      "no_gold_path_empty_result_rate": 0.0,
+      "wrong_version_hits_at_6": 0,
+      "out_of_corpus_hits_at_6": 0,
+      "returned_hits": 144
+    },
+    "with_controlled_terms": {
+      "questions_with_gold_paths": 25,
+      "questions_without_retrieval_gold_paths": 1,
+      "hit_at_1": 0.28,
+      "hit_at_6": 0.64,
+      "precision_at_6": 0.10666666666666665,
+      "recall_at_6": 0.64,
+      "mrr": 0.3933333333333333,
+      "no_gold_path_empty_result_rate": 0.0,
+      "wrong_version_hits_at_6": 0,
+      "out_of_corpus_hits_at_6": 0,
+      "returned_hits": 144
+    }
+  },
+  "frozen_c2_slice_offline_search_check": {
+    "slice_sha256": "4c3557cef88d1c97999fa4f3a77db674d019e4827bf682a0786ad4ecb90e3d1e",
+    "sample_count": 15,
+    "expected_evidence_sample_count": 14,
+    "search_path_range_covered_count": 11,
+    "search_path_range_covered_ids": [
+      "BENCH.0002",
+      "BENCH.0003",
+      "BENCH.0004",
+      "BENCH.0009",
+      "BENCH.0035",
+      "BENCH.0102",
+      "BENCH.0205",
+      "AMB-V1-001",
+      "AMB-V1-003",
+      "AMB-V1-004",
+      "AMB-V1-005"
+    ],
+    "search_path_range_missing_ids": [
+      "BENCH.0010",
+      "BENCH.0100",
+      "AMB-V1-002"
+    ],
+    "expected_no_evidence": [
+      {
+        "sample_id": "BENCH.0084",
+        "status": "expected_no_hit",
+        "hit_count": 0
+      }
+    ],
+    "read_integrity": "NOT_RUN; local index search only"
+  },
+  "limitations": [
+    "Path overlap is a retrieval coverage measure, not an answerability judgment.",
+    "Unmatched paths are unadjudicated candidates, not confirmed semantic false positives.",
+    "The local slice check does not call remote MCP or validate Read integrity.",
+    "No production database, index, configuration, or service is changed."
+  ]
+}

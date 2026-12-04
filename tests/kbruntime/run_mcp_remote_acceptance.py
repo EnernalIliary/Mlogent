@@ -224,6 +224,87 @@ def evidence_reference(result: dict) -> tuple[str | None, dict]:
     return None, {}
 
 
+def _search_evidence_items(result: dict) -> list[dict]:
+    """Return every Search citation that can be checked against a sample target."""
+    items = []
+    citation = result.get("citation")
+    if isinstance(citation, dict):
+        items.append(citation)
+    hits = result.get("hits")
+    if isinstance(hits, list):
+        items.extend(hit for hit in hits if isinstance(hit, dict))
+    return items
+
+
+def _expected_evidence_references(sample: dict) -> list[dict]:
+    refs = sample.get("evidence_refs")
+    if not isinstance(refs, list):
+        return []
+    return [ref for ref in refs if isinstance(ref, dict)]
+
+
+def _expected_evidence_match(evidence: dict, reference: dict) -> bool:
+    """Match a result to an adjudicated path and range/selector.
+
+    Direct support and interpretation references must overlap at least 80% of
+    one reviewed source range. References explicitly labeled as partial or
+    related context need only overlap the reviewed range; they remain context,
+    not a claim that the query is answerable.
+    """
+    expected_path = reference.get("path")
+    actual_path = evidence.get("path")
+    if not isinstance(expected_path, str):
+        return False
+
+    expected_selector = reference.get("selector")
+    if expected_selector is None and "#" in expected_path:
+        _path, _separator, expected_selector = expected_path.partition("#")
+        expected_path = _path
+    if actual_path != expected_path:
+        return False
+    if expected_selector is not None:
+        return evidence.get("selector") == expected_selector
+
+    actual = _source_line_bounds(evidence.get("line_range"))
+    ranges = reference.get("line_ranges")
+    if actual is None or not isinstance(ranges, list):
+        return False
+    role = str(reference.get("evidence_role") or reference.get("role") or "")
+    partial_context = any(label in role for label in ("partial", "related", "context"))
+    for line_range in ranges:
+        if (not isinstance(line_range, (list, tuple)) or len(line_range) != 2
+                or type(line_range[0]) is not int or type(line_range[1]) is not int
+                or line_range[0] < 1 or line_range[1] < line_range[0]):
+            continue
+        expected_start, expected_end = line_range
+        overlap = max(0, min(actual[1], expected_end) - max(actual[0], expected_start) + 1)
+        if overlap and (partial_context or
+                        overlap / (expected_end - expected_start + 1) >= 0.8):
+            return True
+    return False
+
+
+def _has_search_hit(result: dict) -> bool:
+    """Count unreferenced compact candidates as hits, not as a safe abstention."""
+    if result.get("hits") or isinstance(result.get("citation"), dict):
+        return True
+    try:
+        return int(result.get("unavailable_hits") or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+def _expected_no_evidence(sample: dict, references: list[dict]) -> bool:
+    if references or "evidence_refs" not in sample:
+        return False
+    if sample.get("knowledge_answerability") not in ("unsupported", "out_of_scope"):
+        return False
+    dispositions = sample.get("expected_dispositions")
+    return isinstance(dispositions, list) and any(
+        item in ("abstain", "clarify") for item in dispositions
+    )
+
+
 def mode_issue(result: dict, expected: str | None) -> str | None:
     expected = expected or EXPECTED_MODE
     mode = result.get("mode")
@@ -518,24 +599,46 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
             failures.append({"sample_id": sid, "check": "vector_metadata",
                              "reason": "index metadata lacks an embedding model or positive dimension"})
 
-        ref, evidence = evidence_reference(compact)
+        expected_refs = _expected_evidence_references(sample)
+        expected_no_evidence = _expected_no_evidence(sample, expected_refs)
+        evidence_items = _search_evidence_items(compact)
+        matching_items = [item for item in evidence_items
+                          if any(_expected_evidence_match(item, target)
+                                 for target in expected_refs)]
+        preferred_items = matching_items + [item for item in evidence_items
+                                             if item not in matching_items]
+        evidence = next((item for item in preferred_items if item.get("evidence_ref")),
+                        preferred_items[0] if preferred_items else {})
+        ref = evidence.get("evidence_ref")
         read_status, n_read, t_read = "not_attempted", 0, None
+        read_attempted = False
+        read_truncated = None
         read_path, line_range = evidence.get("path"), evidence.get("line_range")
         digest = evidence.get("content_sha256")
-        if not ref:
+        no_evidence_status = None
+        if expected_no_evidence:
+            found_any_hit = _has_search_hit(legacy) or _has_search_hit(compact)
+            no_evidence_status = "unadjudicated_hit" if found_any_hit else "expected_no_hit"
+            if found_any_hit:
+                failures.append({
+                    "sample_id": sid, "check": "expected_no_evidence",
+                    "reason": "sample expects abstention/clarification but retrieval returned an unadjudicated hit",
+                })
+        if not ref and expected_refs:
             failures.append({"sample_id": sid, "check": "evidence_ref",
-                             "reason": "compact search returned no evidence reference"})
-        elif (not isinstance(read_path, str) or not read_path.strip()
+                             "reason": "compact Search returned no readable evidence reference for an expected evidence sample"})
+        elif ref and (not isinstance(read_path, str) or not read_path.strip()
               or not _valid_sha256(digest)):
             read_status = "invalid_search_evidence"
             failures.append({"sample_id": sid, "check": "evidence_identity",
                              "reason": "Search evidence lacks a path or valid content SHA-256"})
-        elif _search_payload_issue(evidence):
+        elif ref and _search_payload_issue(evidence):
             read_status = "invalid_search_evidence"
             failures.append({"sample_id": sid, "check": "evidence_payload",
                              "reason": _search_payload_issue(evidence)})
-        else:
+        elif ref:
             try:
+                read_attempted = True
                 read, n_read, t_read = client.call_kb({"action": "read", "evidence_ref": ref})
                 read_status = str(read.get("status") or "missing")
                 if read_status != "ok":
@@ -544,6 +647,7 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
                 read_path = read.get("path")
                 line_range = read.get("line_range")
                 digest = read.get("content_sha256")
+                read_truncated = read.get("truncated") is True
                 if read_status == "ok":
                     identity_mismatches = []
                     if read.get("evidence_ref") != ref:
@@ -572,14 +676,53 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
                 read_status = "error"
                 failures.append({"sample_id": sid, "check": "evidence_read", "reason": str(exc)})
 
+        coverage_status = "not_required" if not expected_refs else "unmatched_search_evidence"
+        matched_role = None
+        if expected_refs:
+            if not evidence_items:
+                coverage_status = "no_search_hit"
+            elif not matching_items:
+                coverage_status = "path_or_range_mismatch"
+            elif not ref or evidence not in matching_items:
+                coverage_status = "matching_hit_without_evidence_ref"
+            elif read_status != "ok":
+                coverage_status = "read_integrity_failed"
+            else:
+                matched_reference = next(
+                    (target for target in expected_refs
+                     if _expected_evidence_match(evidence, target)), None)
+                if matched_reference is None:
+                    coverage_status = "read_did_not_match_expected_reference"
+                else:
+                    coverage_status = "covered"
+                    matched_role = (matched_reference.get("evidence_role")
+                                    or matched_reference.get("role"))
+            if coverage_status != "covered":
+                failures.append({
+                    "sample_id": sid, "check": "expected_evidence_coverage",
+                    "reason": "no readable Search → Read result matched an adjudicated evidence path and range/selector",
+                })
+
+        try:
+            unavailable_hits = max(0, int(compact.get("unavailable_hits") or 0))
+        except (TypeError, ValueError):
+            unavailable_hits = 0
         rows.append({
             "sample_id": sid, "mode": mode, "status": compact.get("status"),
             "degraded": compact.get("degraded"),
             "degradation_reason": compact.get("degradation_reason"),
-            "hit_count": len(compact.get("hits") or []),
+            "hit_count": len(compact.get("hits") or []) + unavailable_hits,
             "index_state": index.get("state"),
             "embedding_model": index.get("embedding_model"),
             "embedding_dimensions": index.get("embedding_dimensions"),
+            "expected_evidence_coverage": coverage_status,
+            "matched_evidence_role": matched_role,
+            "expected_no_evidence": no_evidence_status,
+            "read_attempted": read_attempted,
+            "read_truncated": read_truncated,
+            "read_completeness": ("not_attempted" if not read_attempted else
+                                  "complete" if read_status == "ok" and not read_truncated else
+                                  "truncated" if read_status == "ok" else "invalid"),
             "read_status": read_status, "evidence_path": read_path,
             "line_range": line_range, "content_sha256": digest,
             "legacy_response_bytes": n_full, "compact_search_bytes": n_search,
@@ -594,11 +737,31 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
                          "reason": "no query exercised the expected retrieval mode"})
     compact_total = search_bytes + read_bytes
     savings = (full_bytes - compact_total) / full_bytes * 100 if full_bytes else None
+    expected_evidence_samples = [sample for sample in samples
+                                 if _expected_evidence_references(sample)]
+    expected_no_evidence_samples = [sample for sample in samples
+                                    if _expected_no_evidence(
+                                        sample, _expected_evidence_references(sample))]
+    evidence_rows = [row for row in rows if row["expected_evidence_coverage"] != "not_required"]
+    covered_rows = [row for row in evidence_rows
+                    if row["expected_evidence_coverage"] == "covered"]
+    expected_no_evidence_rows = [row for row in rows if row["expected_no_evidence"] is not None]
+    correct_no_hit_rows = [row for row in expected_no_evidence_rows
+                           if row["expected_no_evidence"] == "expected_no_hit"]
+    unadjudicated_hit_rows = [row for row in expected_no_evidence_rows
+                              if row["expected_no_evidence"] == "unadjudicated_hit"]
+    read_attempts = [row for row in rows if row["read_attempted"]]
+    valid_reads = [row for row in read_attempts if row["read_status"] == "ok"]
+    failed_reads = [row for row in read_attempts if row["read_status"] != "ok"]
+    complete_reads = [row for row in valid_reads if row["read_completeness"] == "complete"]
+    truncated_reads = [row for row in valid_reads if row["read_completeness"] == "truncated"]
+    readable_expected_evidence = [row for row in evidence_rows
+                                  if row["expected_evidence_coverage"] == "covered"]
     complete = len(rows) == len(samples)
     status = ("FAIL" if failures or not complete else
               "PASS" if len(samples) == 15 else "PARTIAL")
     return {
-        "schema": "mlogent-remote-mcp-c2/v1",
+        "schema": "mlogent-remote-mcp-c2/v2",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "status": status,
         "expected_mode": expected_mode,
@@ -627,6 +790,32 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
             "read_median_latency_ms": med(read_ms),
             "readable_evidence_count": sum(row["read_status"] == "ok" for row in rows),
             "completed_sample_count": len(rows),
+        },
+        "evidence_coverage": {
+            "expected_sample_count": len(expected_evidence_samples),
+            "covered_sample_count": len(covered_rows),
+            "sample_coverage_rate": (len(covered_rows) / len(expected_evidence_samples)
+                                     if expected_evidence_samples else None),
+            "adjudicated_reference_entry_count": sum(
+                len(_expected_evidence_references(sample)) for sample in samples),
+        },
+        "expected_no_evidence_handling": {
+            "expected_sample_count": len(expected_no_evidence_samples),
+            "correct_no_hit_count": len(correct_no_hit_rows),
+            "unadjudicated_hit_count": len(unadjudicated_hit_rows),
+            "unclassified_count": (len(expected_no_evidence_samples)
+                                   - len(correct_no_hit_rows) - len(unadjudicated_hit_rows)),
+            "expected_refusal_rate": (len(correct_no_hit_rows) / len(expected_no_evidence_samples)
+                                      if expected_no_evidence_samples else None),
+        },
+        "read_integrity": {
+            "attempted_count": len(read_attempts),
+            "valid_count": len(valid_reads),
+            "complete_count": len(complete_reads),
+            "truncated_count": len(truncated_reads),
+            "failed_count": len(failed_reads),
+            "expected_evidence_without_valid_read_count": (
+                len(expected_evidence_samples) - len(readable_expected_evidence)),
         },
         "limitations": [
             "embedding_dimensions is index metadata, not a vector-row completeness check.",

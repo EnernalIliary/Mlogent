@@ -28,19 +28,28 @@ row:
 
 1. One legacy full mlog_kb call.
 2. One compact mlog_kb Search call.
-3. One evidence Read using the reference returned by that Search.
+3. One evidence Read when Search returns an evidence reference. Rows adjudicated
+   as unsupported with no evidence are expected to have no hits and do not need
+   a Read call.
 
 The report records the server/protocol version, slice hash and sample IDs,
 retrieval mode, degradation reason, active index metadata, response byte
-counts, client-side latency, and whether each evidence reference could be read.
+counts, client-side latency, and three separate result groups: expected-evidence
+coverage, expected no-evidence handling, and Search → Read integrity. Coverage
+requires a readable result with an adjudicated path and overlapping source
+range (or matching selector); direct and interpretation references must cover
+at least 80% of a reviewed range, while explicitly partial/context references
+need a range overlap. An unexpected hit for a no-evidence row is classified as
+`unadjudicated_hit`; it cannot count as relevance PASS.
 It does not record query text, evidence bodies, generated answers, or
 credentials. It does not call a model and does not evaluate final-answer
 correctness.
 
 The reader profile defaults to 30 requests/minute for mlog_kb. The runner
 therefore enforces a minimum 2-second interval between tool calls; the default
-is 2.1 seconds. A full run makes 45 mlog_kb calls and takes approximately
-95 seconds, excluding server latency.
+is 2.1 seconds. A full run makes up to 45 mlog_kb calls and takes approximately
+95 seconds, excluding server latency; correctly abstained no-evidence rows do
+not make a Read call.
 
 ### Run
 
@@ -64,9 +73,11 @@ The runner checks that the remote server advertises the mlog_kb Search/Read
 schema, that legacy and compact calls agree on retrieval mode, that indexed
 retrieval reports an available index, that the source snapshot matches the
 frozen B2 corpus SHA-256 and remains unchanged during the run, that the source
-worktree is clean, that the complete index metadata stays unchanged, that
-vector metadata includes a model and positive dimension, and that each
-returned evidence reference can be read. Before making requests, it validates
+worktree is clean, that the complete index metadata stays unchanged, and that
+vector metadata includes a model and positive dimension. It checks that
+expected-evidence rows return a readable match for their adjudicated path and
+range/selector, that expected-no-evidence rows abstain, and that each attempted
+Read preserves Search identity and payload integrity. Before making requests, it validates
 the custom or default slice against the frozen manifest's raw JSONL hash,
 parent B2 corpus hash, 15-row count, and ordered sample-ID hash. Sparse is the
 required expected mode and is the default; structured exact-fact results are
@@ -76,13 +87,15 @@ all non-structured results must be sparse. A successful run with fewer than
 
 ## Interpretation and limits
 
-A successful run establishes the real ECS HTTP MCP Sparse/FTS5 Search → Read
-path for the Calibration development slice. It does not establish:
+A successful run establishes the real ECS HTTP MCP Sparse/FTS5 evidence
+coverage, expected-abstention, and Search → Read integrity checks for the
+Calibration development slice. It does not establish:
 
 - Dense or Hybrid query execution.
 - Completeness or validity of every stored vector blob; the current HTTP tool
   exposes embedding metadata but not vector-row counts.
-- Search quality against the frozen Validation split.
+- Full retrieval quality or answer relevance beyond the adjudicated path/range
+  checks recorded by this C2 runner, or retrieval quality against Validation.
 - Final-answer correctness, citation faithfulness, or unsupported-claim rate.
 - Production index publication or rollback acceptance.
 
