@@ -247,6 +247,77 @@ class McpKnowledgeAccess(unittest.TestCase):
                 self.assertEqual(result["hits"], [])
                 self.assertEqual(result["unavailable_hits"], 1)
 
+    def test_read_rejects_index_metadata_change_with_unchanged_git_state(self):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-index-metadata-") as directory:
+            root = Path(directory)
+            patches, good, _missing, _db = self._partial_source_fixture(directory)
+            good_hit = self._indexed_hit("pending", good.read_text(encoding="utf-8"))
+            good_source_hash = hashlib.sha256(good.read_bytes()).hexdigest()
+            good_hit["content_hash"] = good_source_hash
+            result_value = {"count": 1, "mode": "hybrid", "hits": [good_hit],
+                            "official_terms": []}
+            with ExitStack() as stack:
+                for item in patches:
+                    stack.enter_context(item)
+                stack.enter_context(patch.object(queries, "_structured_lookup", return_value=None))
+                stack.enter_context(patch.object(queries, "_knowledge_legacy", return_value=result_value))
+                before = queries._knowledge_snapshot()
+                good_hit["path"] = next(rel for rel, path in before["_allowed_paths"].items()
+                                         if path.resolve() == good.resolve())
+                result = queries.knowledge({"query": "execution budget",
+                                            "response_mode": "compact"})
+                ref = result["hits"][0]["evidence_ref"]
+                self.assertRegex(before["knowledge_index_sha256"], r"^[0-9a-f]{64}$")
+
+                index_path = root / "knowledge" / "index.json"
+                metadata_only = json.loads(index_path.read_text(encoding="utf-8"))
+                metadata_only["domains"][0]["articles"][0]["title"] = "Updated title only"
+                index_path.write_text(json.dumps(metadata_only), encoding="utf-8")
+                after = queries._knowledge_snapshot()
+                self.assertEqual(after["corpus_sha256"], before["corpus_sha256"],
+                                 "index metadata must not alter the SQLite corpus manifest")
+                self.assertNotEqual(after["knowledge_index_sha256"],
+                                    before["knowledge_index_sha256"])
+                self.assertEqual(queries._git_identity(root),
+                                 (before["source_revision"], before["source_worktree_dirty"]))
+                self.assertEqual(hashlib.sha256(good.read_bytes()).hexdigest(), good_source_hash)
+
+                read = queries.knowledge({"action": "read", "evidence_ref": ref})
+                self.assertEqual(read["error"]["code"], "stale_evidence")
+
+    def test_partial_source_keyword_fallback_can_issue_and_read_evidence(self):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-partial-keyword-") as directory:
+            patches, good, _missing, _db = self._partial_source_fixture(directory)
+            hit = self._indexed_hit("knowledge/01-execution/E01-执行预算.md",
+                                    good.read_text(encoding="utf-8"))
+            hit.pop("content_hash")
+            with ExitStack() as stack:
+                for item in patches:
+                    stack.enter_context(item)
+                stack.enter_context(patch.object(queries, "_structured_lookup", return_value=None))
+                stack.enter_context(patch.object(queries, "_knowledge_legacy", return_value={
+                    "count": 1, "mode": "keyword", "hits": [hit], "official_terms": []}))
+                stack.enter_context(patch.object(kb_grep, "DEFAULT_KNOWLEDGE", good.parents[1]))
+                source_snapshot = queries._knowledge_snapshot()
+                keyword_path = "knowledge/01-execution/E01-执行预算.md"
+                hit["path"] = keyword_path
+                retrieval = {"scope": "keyword_knowledge", "corpus_sha256": "k" * 64}
+                stack.enter_context(patch.object(queries, "_keyword_snapshot",
+                                                 return_value=(retrieval, {keyword_path: good})))
+
+                result = queries.knowledge({"query": "execution budget",
+                                            "response_mode": "compact"})
+                self.assertEqual(result["mode"], "keyword")
+                self.assertEqual(result["status"], "ok")
+                self.assertEqual(result["degradation_reason"], "partial_source_snapshot")
+                self.assertEqual(result["snapshot"]["knowledge_index_sha256"],
+                                 source_snapshot["knowledge_index_sha256"])
+                self.assertRegex(result["hits"][0]["evidence_ref"], r"^ev1_")
+                read = queries.knowledge({"action": "read",
+                                          "evidence_ref": result["hits"][0]["evidence_ref"]})
+                self.assertEqual(read["status"], "ok", read)
+                self.assertIn("instructionsPerTick", read["text"])
+
     def test_full_search_does_not_require_a_complete_source_snapshot(self):
         legacy = {"count": 1, "mode": "hybrid", "hits": [{"path": "legacy"}]}
         with patch.object(queries, "_knowledge_snapshot",

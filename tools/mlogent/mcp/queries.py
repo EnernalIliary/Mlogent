@@ -233,7 +233,9 @@ def _knowledge_snapshot() -> dict:
         allowed_paths[rel] = safe_path
         records.append((rel, hashlib.sha256(safe_path.read_bytes()).hexdigest()))
     index_path = kb.KNOWLEDGE_DIR / "index.json"
-    index = json.loads(index_path.read_text(encoding="utf-8"))
+    index_bytes = index_path.read_bytes()
+    knowledge_index_sha256 = hashlib.sha256(index_bytes).hexdigest()
+    index = json.loads(index_bytes.decode("utf-8"))
     for entry in index.get("data", []):
         rel = entry.get("path")
         path = kb.ROOT / rel if isinstance(rel, str) else None
@@ -268,6 +270,7 @@ def _knowledge_snapshot() -> dict:
                           "embedding_dimensions": None, "source_worktree_dirty": None}
     return {"scope": "knowledge", "corpus_sha256": corpus_sha,
             "source_revision": revision, "source_worktree_dirty": dirty,
+            "knowledge_index_sha256": knowledge_index_sha256,
             "index": index_info, "source_snapshot_partial": partial_source_snapshot,
             "_allowed_paths": allowed_paths}
 
@@ -482,9 +485,14 @@ def _read_reference(args: dict) -> dict:
         if (live.get("corpus_sha256") != entry["snapshot"].get("corpus_sha256")
                 or live.get("source_revision") != entry["snapshot"].get("source_revision")
                 or live.get("source_worktree_dirty") != entry["snapshot"].get("source_worktree_dirty")
+                or live.get("knowledge_index_sha256") != entry["snapshot"].get("knowledge_index_sha256")
                 or live.get("index") != entry["snapshot"].get("index")):
             return {"schema": "mlog-kb-read/v1", "action": "read", "status": "error",
                     "error": {"code": "stale_evidence", "message": "Knowledge source or index changed; run Search again."}}
+        if (entry["scope"] in ("keyword_knowledge", "keyword_all")
+                and live.get("retrieval_corpus") != entry["snapshot"].get("retrieval_corpus")):
+            return {"schema": "mlog-kb-read/v1", "action": "read", "status": "error",
+                    "error": {"code": "stale_evidence", "message": "Keyword retrieval sources changed; run Search again."}}
         path = _trusted_path(entry["path"], scope=entry["scope"],
                              allowed_paths=allowed_paths)
         raw = path.read_bytes()
@@ -798,7 +806,8 @@ def _compact_search(args: dict) -> dict:
     for i, hit in enumerate(raw_hits, 1):
         item = _compact_hit(hit, scope=hit_scope, snapshot=snapshot,
                             rank=requested_offset + i, allowed_paths=allowed_paths,
-                            require_indexed_hash=partial_source_snapshot)
+                            require_indexed_hash=(partial_source_snapshot
+                                                  and hit_scope == "knowledge"))
         if item.get("evidence_ref"):
             compact.append(item)
     unavailable_hits = len(raw_hits) - len(compact)
