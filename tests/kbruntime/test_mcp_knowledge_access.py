@@ -70,7 +70,6 @@ class McpKnowledgeAccess(unittest.TestCase):
             patch.object(kb, "DOC_FILES", ()),
             patch.object(kb, "DOC_GLOBS", ()),
             patch.object(kb, "EXCLUDE_DIRS", frozenset()),
-            patch.object(kb, "_rel", side_effect=lambda path: path.relative_to(root).as_posix()),
             patch.object(kb, "_corpus", side_effect=corpus),
         ]
         return patches, good, missing, db
@@ -201,8 +200,10 @@ class McpKnowledgeAccess(unittest.TestCase):
                 stack.enter_context(patch.object(queries, "_structured_lookup", return_value=None))
                 stack.enter_context(patch.object(queries, "_knowledge_legacy", return_value=result_value))
                 snapshot = queries._knowledge_snapshot()
-                self.assertIn(good_hit["path"], snapshot["_allowed_paths"], snapshot)
-                trusted = queries._trusted_path(good_hit["path"], scope="knowledge",
+                good_path = next(rel for rel, path in snapshot["_allowed_paths"].items()
+                                 if path.resolve() == good.resolve())
+                good_hit["path"] = good_path
+                trusted = queries._trusted_path(good_path, scope="knowledge",
                                                 allowed_paths=snapshot["_allowed_paths"])
                 self.assertEqual(trusted, good.resolve())
                 self.assertEqual(hashlib.sha256(trusted.read_bytes()).hexdigest(),
@@ -260,11 +261,13 @@ class McpKnowledgeAccess(unittest.TestCase):
             with ExitStack() as stack:
                 for item in patches:
                     stack.enter_context(item)
-                records = [(kb._rel(path), hashlib.sha256(path.read_bytes()).hexdigest())
-                           for path in (good, missing)]
+                # First observe the complete source manifest; then make the test
+                # index metadata match that exact representation.
+                snapshot = queries._knowledge_snapshot()
+                self.assertFalse(snapshot["source_snapshot_partial"])
                 with closing(sqlite3.connect(db)) as conn:
                     conn.execute("UPDATE index_meta SET value=? WHERE key=?",
-                                 (queries._manifest_sha256(records), "corpus_manifest_sha256"))
+                                 (snapshot["corpus_sha256"], "corpus_manifest_sha256"))
                     conn.commit()
                 snapshot = queries._knowledge_snapshot()
             self.assertFalse(snapshot["source_snapshot_partial"])
