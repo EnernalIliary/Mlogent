@@ -18,7 +18,7 @@ Do not replace the current server in this phase. Keep SDK v2 as a tested, isolat
 
 - A thin `MCPServer` adapter registers one `mlog_kb` tool and one read-only `knowledge://evidence/{evidence_ref}` resource. Every tool/resource operation is forwarded through `mlog_mcp_http_profiles.dispatch`, which applies the existing reader ACL and rate limit, scheduler, and `mlog_mcp.handle`; knowledge lookup and safe evidence resolution remain in the current handlers.
 - Real SDK stdio and Streamable HTTP processes passed a `2025-03-26` initialize handshake, `tools/list`, the existing full `duo range` response, compact Search → resource Read, and a four-request parallel HTTP check. All 15 development-slice queries produced a readable evidence reference over both transports.
-- The existing scheduler cancellation token was signalled by forwarding `notifications/cancelled` with the original wire request ID and reader principal.
+- The existing scheduler cancellation token was signalled by forwarding `notifications/cancelled` parameters with the original wire request ID and reader principal. The current test invokes the registered notification callback directly; it verifies callback-to-Scheduler forwarding, not a cancellation sent end to end by a real MCP client over stdio or Streamable HTTP.
 - `MCPServer` 2.3.0 has no public high-level notification-registration method. The spike uses the composed server's private `_lowlevel_server.add_notification_handler` hook for cancellation. Depending on that private SDK field in production would couple Mlogent's scheduler bridge to SDK internals.
 - The spike fixes the adapter principal/profile to a test reader. Production authentication and dynamic principal/profile mapping from the existing HTTP bearer/OAuth layer were not implemented or tested. The current HTTP service continues to own that behavior.
 - By default, the SDK inferred structured output for a Python `str` return and emitted a redundant `structuredContent`. The adapter explicitly sets `structured_output=False` to retain Mlogent's text-only JSON result shape. It also omits `k` when the caller omits it, preserving the compact-mode default of three hits and full-mode default of six.
@@ -35,3 +35,5 @@ python tests/kbruntime/test_mcp_sdk_v2_spike.py
 ```
 
 The dedicated Ubuntu workflow job runs that same isolated check. No production default, authentication mapping, Scheduler implementation, or existing transport has changed.
+
+Any future SDK adoption review must add a real-client cancellation test over the production candidate transports and verify that the wire notification reaches the Mlogent Scheduler token. The current callback-level check is not transport-level cancellation evidence.

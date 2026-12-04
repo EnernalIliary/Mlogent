@@ -14,6 +14,7 @@ import subprocess
 
 
 def _files(root: Path) -> list[Path]:
+    root = Path(root).resolve()
     try:
         raw = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--", "*.py"],
                             check=True, capture_output=True).stdout
@@ -22,9 +23,32 @@ def _files(root: Path) -> list[Path]:
         rels = [p.relative_to(root).as_posix() for p in root.rglob("*.py")
                 if not any(x in {".git", "out", "__pycache__"} for x in p.parts)]
     excluded = {".git", "out", "tests", "__pycache__", ".venv", "venv"}
-    return [root / p for p in rels
-            if (root / p).is_file()
-            and not any(part.casefold() in excluded for part in Path(p).parts)]
+    files = []
+    for rel in rels:
+        relative = Path(rel)
+        if (relative.is_absolute() or not relative.parts
+                or any(part in ("", ".", "..") for part in relative.parts)
+                or any(part.casefold() in excluded for part in relative.parts)):
+            continue
+        path = root / relative
+        current = root
+        try:
+            # Reject a file or directory symlink before asking whether the
+            # final path is a file, since Path.is_file() follows symlinks.
+            has_symlink = False
+            for part in relative.parts:
+                current = current / part
+                if current.is_symlink():
+                    has_symlink = True
+                    break
+            if has_symlink:
+                continue
+            resolved = path.resolve(strict=True)
+        except OSError:
+            continue
+        if resolved.is_file() and (resolved == root or root in resolved.parents):
+            files.append(path)
+    return files
 
 
 def _stamp(root: Path) -> tuple:

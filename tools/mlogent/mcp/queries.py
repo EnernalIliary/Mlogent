@@ -84,11 +84,7 @@ def _knowledge_legacy(args):
     if type(rerank) is not bool:
         raise ValueError("rerank must be a boolean")
 
-    try:
-        import structured_query
-        fact = structured_query.lookup(query, version=version)
-    except (ImportError, OSError, ValueError):
-        fact = None
+    fact = _structured_lookup(query, version)
     if fact is not None:
         if domain and domain.casefold() != fact.get("domain", "data").casefold():
             return {"mode": "structured", "status": "unknown", "entity": fact.get("entity"),
@@ -183,6 +179,19 @@ def _git_identity(root: Path) -> tuple[str, bool]:
 def _manifest_sha256(records: list[tuple[str, str]]) -> str:
     payload = "\n".join(f"{path} {digest}" for path, digest in sorted(records))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _structured_lookup(query, version=None):
+    """Look up exact structured facts without consulting the active SQLite index."""
+    if not isinstance(query, str) or not query.strip():
+        return None
+    if version is not None and (not isinstance(version, str) or not version.strip()):
+        return None
+    try:
+        import structured_query
+        return structured_query.lookup(query, version=version)
+    except (ImportError, OSError, TypeError, ValueError):
+        return None
 
 
 def _safe_source_path(path: Path, roots: list[Path]) -> Path | None:
@@ -622,17 +631,32 @@ def _code_search(args: dict, response_mode: str) -> dict:
     snapshot, files = _code_snapshot()
     fetch_k = min(50, k + offset) if response_mode == "compact" else k
     hits = repo_index.search(query, k=fetch_k, root=kb.ROOT)
+    trusted_hits = []
+    for hit in hits:
+        if not isinstance(hit, dict) or not isinstance(hit.get("path"), str):
+            continue
+        try:
+            _trusted_path(hit["path"], scope="repo_python_ast", allowed_paths=files)
+        except (OSError, ValueError):
+            continue
+        trusted_hits.append(hit)
+    hits = trusted_hits
     if response_mode != "compact":
         return {"count": len(hits), "mode": "repo_ast", "status": "ok" if hits else "no_hits",
                 "note": "Tracked Python AST symbols only; no Mindcode/mlog call graph is implied.",
                 "hits": hits}
     page = hits[offset:offset + k]
-    compact = [_compact_hit(hit, scope="repo_python_ast", snapshot=snapshot, rank=offset + i,
-                            allowed_paths=files)
-               for i, hit in enumerate(page, 1)]
+    compact = []
+    for i, hit in enumerate(page, 1):
+        item = _compact_hit(hit, scope="repo_python_ast", snapshot=snapshot,
+                            rank=offset + i, allowed_paths=files)
+        if item.get("evidence_ref"):
+            compact.append(item)
     base = {"schema": "mlog-kb-compact/v1", "action": "search", "mode": "repo_ast",
-            "status": "ok" if page else "no_hits", "degraded": False,
+            "status": "ok" if compact else "no_evidence_ref" if page else "no_hits",
+            "degraded": False,
             "snapshot": snapshot, "hits": compact, "official_terms": [],
+            "unavailable_hits": len(page) - len(compact),
             "truncation": {"hits_omitted": 0, "official_terms_omitted": 0,
                            "next_offset": None},
             "budget": {"limit_bytes": _budget(args), "response_bytes": 0,
@@ -706,15 +730,19 @@ def _compact_search(args: dict) -> dict:
     kind = args.get("kind", "knowledge")
     if kind not in ("knowledge", "all"):
         raise ValueError("compact search kind must be knowledge, all or code")
+    # Exact structured facts do not depend on the searchable SQLite index.
+    # Check them before gating index-backed retrieval so a stale index cannot
+    # suppress a versioned fact such as duo's range.
+    structured_fact = _structured_lookup(args.get("query"), args.get("version"))
     snapshot = _knowledge_snapshot()
     allowed_paths = snapshot.pop("_allowed_paths", {})
     index_state = snapshot["index"]["state"]
-    if index_state == "stale":
+    if index_state == "stale" and structured_fact is None:
         return {"schema": "mlog-kb-compact/v1", "action": "search", "mode": "unavailable",
                 "status": "stale_index", "degraded": True, "snapshot": snapshot,
                 "hits": [], "official_terms": [], "truncated": False,
                 "error": {"code": "stale_index", "message": "Active index corpus does not match current sources; rebuild or publish a matching index."}}
-    if index_state == "invalid":
+    if index_state == "invalid" and structured_fact is None:
         return {"schema": "mlog-kb-compact/v1", "action": "search", "mode": "unavailable",
                 "status": "index_error", "degraded": True, "snapshot": snapshot,
                 "hits": [], "official_terms": [], "truncated": False,

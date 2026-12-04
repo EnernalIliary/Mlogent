@@ -22,6 +22,7 @@ import kb
 import kb_grep
 import mlog_mcp
 import mlog_mcp_http_profiles
+import repo_index
 from mlogent.mcp import queries
 
 
@@ -77,6 +78,18 @@ class McpKnowledgeAccess(unittest.TestCase):
         self.assertEqual(result["mode"], "structured")
         self.assertEqual(result["status"], "unknown")
         self.assertFalse(result["hits"])
+
+    def test_compact_structured_fact_survives_stale_index(self):
+        current = queries._knowledge_snapshot()
+        stale = {**current, "index": {**current["index"], "state": "stale"}}
+        with patch.object(queries, "_knowledge_snapshot", return_value=stale), \
+                patch.object(kb, "search", side_effect=AssertionError("structured lookup must not search SQLite")):
+            result = queries.knowledge({"query": "duo range", "response_mode": "compact"})
+        self.assertEqual(result["mode"], "structured")
+        self.assertEqual(result["status"], "found")
+        self.assertEqual(result["structured"]["value"], 160)
+        self.assertEqual(result["snapshot"]["index"]["state"], "stale")
+        self.assertRegex(result["citation"]["evidence_ref"], r"^ev1_")
 
     def test_budget_counts_full_result_and_marks_omissions(self):
         result = self._compact_search(k=20, budget_bytes=4096)
@@ -142,6 +155,29 @@ class McpKnowledgeAccess(unittest.TestCase):
         read = queries.knowledge({"action": "read", "evidence_ref": hit["evidence_ref"]})
         self.assertEqual(read["status"], "ok")
         self.assertIn("def knowledge", read["text"])
+
+    def test_repo_ast_symlink_results_are_rejected_in_full_and_compact_modes(self):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-repo-") as root_dir, \
+                tempfile.TemporaryDirectory(prefix="mlog-kb-external-") as outside_dir:
+            root = Path(root_dir)
+            secret = Path(outside_dir) / "external_secret.py"
+            secret.write_text("EXTERNAL_AST_SECRET = 'never return this'\n", encoding="utf-8")
+            link = root / "external.py"
+            try:
+                link.symlink_to(secret)
+            except OSError as exc:
+                self.skipTest(f"symlink creation is unavailable on this runner: {exc}")
+
+            self.assertNotIn(link, repo_index._files(root))
+            untrusted_hit = {"name": "external_secret", "kind": "module", "path": "external.py",
+                             "start": 1, "end": 1, "text": secret.read_text(encoding="utf-8")}
+            with patch.object(kb, "ROOT", root), \
+                    patch.object(repo_index, "search", return_value=[untrusted_hit]):
+                for response_mode in ("full", "compact"):
+                    result = queries.knowledge({"query": "external_secret", "kind": "code",
+                                                "response_mode": response_mode})
+                    self.assertNotIn("EXTERNAL_AST_SECRET", json.dumps(result))
+                    self.assertEqual(result["status"], "no_hits")
 
     def test_stdio_and_reader_http_keep_the_same_search_read_contract(self):
         def call_handle(request):
