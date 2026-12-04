@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import os
 import statistics
@@ -20,22 +21,39 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlunsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SLICE = ROOT / "tests/kbruntime/final_answer_quality_slice_v1.jsonl"
+SLICE_MANIFEST = ROOT / "tests/kbruntime/final_answer_quality_slice_v1_manifest.json"
+B2_MANIFEST = ROOT / "tests/kbruntime/knowledge_quality_b2_manifest.json"
+FROZEN_SLICE_SHA256 = "4c3557cef88d1c97999fa4f3a77db674d019e4827bf682a0786ad4ecb90e3d1e"
+FROZEN_B2_CORPUS_SHA256 = "6319a0a6bb8a73068c811074a972de7d37cb3182b7b4fa70a1b715b5aeb41e99"
+FROZEN_SAMPLE_COUNT = 15
+FROZEN_SAMPLE_IDS_SHA256 = "ffeac694fae1a89b2499e9aa31e86dda53d3d249018d4b0d4c68c1439fa07c72"
+EXPECTED_MODE = "sparse"
 
 
 class RemoteMCPError(RuntimeError):
     """Sanitized remote MCP failure."""
 
 
-def normalize_mcp_url(value: str) -> str:
+def normalize_mcp_url(value: str, *, allow_loopback_http: bool = False) -> str:
     parsed = urlsplit(value.strip())
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError("MLOG_MCP_URL must be an absolute HTTP(S) URL")
     if parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise ValueError("MLOG_MCP_URL must not contain credentials, query, or fragment")
+    if parsed.scheme == "http":
+        hostname = (parsed.hostname or "").lower()
+        try:
+            loopback = ipaddress.ip_address(hostname).is_loopback
+        except ValueError:
+            loopback = hostname == "localhost"
+        if not loopback:
+            raise ValueError("MLOG_MCP_URL must use HTTPS outside loopback")
+        if not allow_loopback_http:
+            raise ValueError("HTTP is allowed only for loopback with --allow-loopback-http")
     path = parsed.path.rstrip("/")
     if path in ("", "/"):
         path = "/mcp"
@@ -76,8 +94,9 @@ def evidence_reference(result: dict) -> tuple[str | None, dict]:
 
 
 def mode_issue(result: dict, expected: str | None) -> str | None:
+    expected = expected or EXPECTED_MODE
     mode = result.get("mode")
-    if expected and mode not in ("structured", expected):
+    if mode not in ("structured", expected):
         return "expected {}, got {}".format(expected, mode or "missing")
     if mode == "sparse":
         if result.get("degraded") is not True:
@@ -90,11 +109,13 @@ def mode_issue(result: dict, expected: str | None) -> str | None:
 
 
 class HTTPMCPClient:
-    def __init__(self, url: str, token: str, timeout: float, interval: float):
-        self.url = normalize_mcp_url(url)
+    def __init__(self, url: str, token: str, timeout: float, interval: float,
+                 *, allow_loopback_http: bool = False):
+        self.url = normalize_mcp_url(url, allow_loopback_http=allow_loopback_http)
         if not token:
             raise ValueError("MLOG_MCP_TOKEN is required")
         self.token, self.timeout, self.interval = token, timeout, interval
+        self.opener = build_opener(_NoRedirectHandler())
         self.request_id = 0
         self.session_id = None
         self.last_tool_call = 0.0
@@ -107,8 +128,8 @@ class HTTPMCPClient:
             headers["Mcp-Session-Id"] = self.session_id
         started = time.monotonic()
         try:
-            with urlopen(Request(self.url, data=body, headers=headers, method="POST"),
-                         timeout=self.timeout) as response:
+            with self.opener.open(Request(self.url, data=body, headers=headers, method="POST"),
+                                  timeout=self.timeout) as response:
                 raw = response.read()
                 self.session_id = response.headers.get("Mcp-Session-Id") or self.session_id
         except HTTPError as exc:
@@ -167,21 +188,80 @@ class HTTPMCPClient:
         return decode_tool_result(reply), size, elapsed
 
 
+class _NoRedirectHandler(HTTPRedirectHandler):
+    """Never forward bearer-authenticated MCP requests through a redirect."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _sample_ids_sha256(sample_ids: list[str]) -> str:
+    return _sha256(("\n".join(sample_ids) + "\n").encode("utf-8"))
+
+
+def _load_frozen_manifest() -> dict:
+    try:
+        manifest = json.loads(SLICE_MANIFEST.read_text(encoding="utf-8"))
+        b2_manifest = json.loads(B2_MANIFEST.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        raise ValueError("could not read frozen Calibration slice manifests") from exc
+    if not isinstance(manifest, dict) or not isinstance(b2_manifest, dict):
+        raise ValueError("frozen Calibration slice manifests must be JSON objects")
+    b2_snapshot = b2_manifest.get("knowledge_snapshot")
+    if not isinstance(b2_snapshot, dict):
+        b2_snapshot = {}
+    frozen_values = (
+        (manifest.get("slice_sha256"), FROZEN_SLICE_SHA256, "slice SHA-256"),
+        (manifest.get("parent_b2_corpus_sha256"), FROZEN_B2_CORPUS_SHA256,
+         "parent B2 corpus SHA-256"),
+        (manifest.get("sample_count"), FROZEN_SAMPLE_COUNT, "sample count"),
+        (manifest.get("sample_ids_sha256"), FROZEN_SAMPLE_IDS_SHA256,
+         "sample IDs SHA-256"),
+        (b2_snapshot.get("corpus_sha256"),
+         FROZEN_B2_CORPUS_SHA256, "B2 manifest corpus SHA-256"),
+    )
+    for actual, expected, label in frozen_values:
+        if actual != expected:
+            raise ValueError("frozen Calibration manifest has an unexpected " + label)
+    return manifest
+
+
 def load_samples(path: Path, limit: int) -> tuple[list[dict], bytes]:
     raw = path.read_bytes()
-    rows = [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
+    manifest = _load_frozen_manifest()
+    try:
+        rows = [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ValueError("Calibration slice is not valid UTF-8 JSONL") from exc
     if not rows:
         raise ValueError("Calibration slice is empty")
     for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("Calibration slice rows must be JSON objects")
         if row.get("source_split") != "calibration" or row.get("validation_used") is not False:
             raise ValueError("only Calibration rows with validation_used=false are accepted")
         if not isinstance(row.get("sample_id"), str) or not isinstance(row.get("query"), str):
             raise ValueError("Calibration row is missing sample_id or query")
         digest = row.get("b2_corpus_sha256")
-        if not isinstance(digest, str) or len(digest) != 64:
-            raise ValueError("Calibration row is missing its B2 corpus SHA-256")
+        if digest != manifest["parent_b2_corpus_sha256"]:
+            raise ValueError("Calibration row has the wrong parent B2 corpus SHA-256")
     if len({row["b2_corpus_sha256"] for row in rows}) != 1:
         raise ValueError("Calibration rows do not share one B2 corpus snapshot")
+    sample_ids = [row["sample_id"] for row in rows]
+    if len(set(sample_ids)) != len(sample_ids):
+        raise ValueError("Calibration slice contains duplicate sample_id values")
+    if len(rows) != manifest["sample_count"]:
+        raise ValueError("Calibration slice sample count does not match the frozen manifest")
+    if _sample_ids_sha256(sample_ids) != manifest["sample_ids_sha256"]:
+        raise ValueError("Calibration sample IDs do not match the frozen manifest SHA-256")
+    if _sha256(raw) != manifest["slice_sha256"]:
+        raise ValueError("Calibration slice bytes do not match the frozen manifest SHA-256")
+    if not 1 <= limit <= FROZEN_SAMPLE_COUNT:
+        raise ValueError("sample limit must be between 1 and {}".format(FROZEN_SAMPLE_COUNT))
     return rows[:limit], raw
 
 
@@ -190,7 +270,15 @@ def med(values: list[float]) -> float | None:
 
 
 def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
-        expected_mode: str | None) -> dict:
+        expected_mode: str | None = EXPECTED_MODE) -> dict:
+    expected_mode = expected_mode or EXPECTED_MODE
+    if expected_mode != EXPECTED_MODE:
+        raise ValueError("ECS Sparse acceptance requires expected_mode=sparse")
+    if not samples:
+        raise ValueError("ECS Sparse acceptance requires at least one Calibration sample")
+    expected_corpus_sha256 = samples[0].get("b2_corpus_sha256")
+    if any(sample.get("b2_corpus_sha256") != expected_corpus_sha256 for sample in samples):
+        raise ValueError("Calibration rows do not share one B2 corpus snapshot")
     server = client.initialize()
     tools = client.tools_list()
     tool = next((item for item in tools if item.get("name") == "mlog_kb"), None)
@@ -203,9 +291,9 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
     full_bytes = search_bytes = read_bytes = 0
     full_ms, search_ms, read_ms = [], [], []
     index_meta = None
+    index_meta_signature = None
+    index_meta_seen = False
     source_snapshot = None
-    expected_corpus_sha256 = samples[0]["b2_corpus_sha256"]
-
     for sample in samples:
         sid, query = sample["sample_id"], sample["query"]
         try:
@@ -231,7 +319,9 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
                              "reason": "legacy and compact modes differ"})
 
         snapshot = compact.get("snapshot") if isinstance(compact.get("snapshot"), dict) else {}
-        index = snapshot.get("index") if isinstance(snapshot.get("index"), dict) else {}
+        raw_index = snapshot.get("index")
+        index_identity = raw_index if isinstance(raw_index, dict) else None
+        index = index_identity or {}
         identity = {
             "corpus_sha256": snapshot.get("corpus_sha256"),
             "source_revision": snapshot.get("source_revision"),
@@ -248,10 +338,15 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
         if identity["source_worktree_dirty"] is True:
             failures.append({"sample_id": sid, "check": "source_worktree",
                              "reason": "remote source worktree is dirty"})
-        if index_meta is None and index:
-            index_meta = {key: index.get(key) for key in (
-                "state", "corpus_sha256", "embedding_model", "embedding_dimensions",
-                "schema_version", "chunker_version")}
+        signature = json.dumps(index_identity, sort_keys=True, ensure_ascii=False,
+                               separators=(",", ":"))
+        if not index_meta_seen:
+            index_meta = dict(index_identity) if index_identity is not None else None
+            index_meta_signature = signature
+            index_meta_seen = True
+        elif signature != index_meta_signature:
+            failures.append({"sample_id": sid, "check": "index_metadata_stability",
+                             "reason": "complete active index metadata changed during the remote run"})
         if mode != "structured" and index.get("state") != "available":
             failures.append({"sample_id": sid, "check": "active_index",
                              "reason": "indexed retrieval did not report an available index"})
@@ -307,7 +402,7 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
             "read_latency_ms": round(t_read, 2) if t_read is not None else None,
         })
 
-    if expected_mode and modes.get(expected_mode, 0) == 0:
+    if modes.get(EXPECTED_MODE, 0) == 0:
         failures.append({"check": "expected_mode_exercised",
                          "reason": "no query exercised the expected retrieval mode"})
     compact_total = search_bytes + read_bytes
@@ -330,8 +425,7 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
             "sha256": hashlib.sha256(slice_bytes).hexdigest(),
             "sample_count": len(samples),
             "sample_ids": [row["sample_id"] for row in samples],
-            "sample_ids_sha256": hashlib.sha256(
-                "\n".join(row["sample_id"] for row in samples).encode("utf-8")).hexdigest(),
+            "sample_ids_sha256": _sample_ids_sha256([row["sample_id"] for row in samples]),
             "source_split": "calibration", "validation_used": False,
         },
         "index_metadata": index_meta, "retrieval_modes": modes,
@@ -363,7 +457,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-samples", type=int, default=15)
     parser.add_argument("--interval-seconds", type=float, default=2.1)
     parser.add_argument("--timeout-seconds", type=float, default=30.0)
-    parser.add_argument("--expected-mode", choices=("sparse", "hybrid", "dense", "keyword"))
+    parser.add_argument("--expected-mode", choices=(EXPECTED_MODE,), default=EXPECTED_MODE)
+    parser.add_argument("--allow-loopback-http", action="store_true",
+                        help="allow plain HTTP only for localhost or a loopback IP (local tests)")
     parser.add_argument("--output", type=Path)
     return parser
 
@@ -384,7 +480,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--timeout-seconds must be positive")
     try:
         samples, raw = load_samples(args.slice, args.max_samples)
-        report = run(HTTPMCPClient(args.url, token, args.timeout_seconds, args.interval_seconds),
+        report = run(HTTPMCPClient(args.url, token, args.timeout_seconds, args.interval_seconds,
+                                   allow_loopback_http=args.allow_loopback_http),
                      samples, raw, args.expected_mode)
     except (OSError, ValueError, RemoteMCPError) as exc:
         print("remote C2 acceptance failed: {}".format(exc), file=sys.stderr)

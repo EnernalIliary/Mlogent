@@ -55,16 +55,23 @@ PowerShell:
 
 A short smoke run can use --max-samples 3. The complete acceptance uses the
 default 15 samples. The output path is optional; without --output, the report
-is written to stdout.
+is written to stdout. HTTPS is required for remote endpoints. Plain HTTP is
+available only for loopback addresses when explicitly enabled with
+--allow-loopback-http for a local test. The runner rejects redirects so its
+bearer token cannot be forwarded to another origin.
 
 The runner checks that the remote server advertises the mlog_kb Search/Read
 schema, that legacy and compact calls agree on retrieval mode, that indexed
 retrieval reports an available index, that the source snapshot matches the
 frozen B2 corpus SHA-256 and remains unchanged during the run, that the source
-worktree is clean, that vector metadata includes a model and positive
-dimension, and that each returned evidence reference can be read. With
---expected-mode sparse, structured exact-fact results are allowed, while
-other retrieval results must report sparse. A successful run with fewer than
+worktree is clean, that the complete index metadata stays unchanged, that
+vector metadata includes a model and positive dimension, and that each
+returned evidence reference can be read. Before making requests, it validates
+the custom or default slice against the frozen manifest's raw JSONL hash,
+parent B2 corpus hash, 15-row count, and ordered sample-ID hash. Sparse is the
+required expected mode and is the default; structured exact-fact results are
+allowed, but at least one of the 15 rows must exercise sparse retrieval and
+all non-structured results must be sparse. A successful run with fewer than
 15 samples is marked PARTIAL rather than PASS.
 
 ## Interpretation and limits
