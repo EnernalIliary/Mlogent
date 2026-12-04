@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "mlogent": {
+      "type": "http",
+      "url": "https://mcp.iliary.life/mcp"
+    }
+  }
+}
