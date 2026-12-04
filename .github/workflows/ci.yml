@@ -48,5 +48,8 @@ jobs:
       - name: ModelScope distribution materials
         run: python tests/deploy/test_modelscope_distribution.py
 
+      - name: Remote MCP C2 runner unit tests
+        run: python tests/kbruntime/test_mcp_remote_acceptance.py
+
       - name: DSH 技能文档同步
         run: python dsh-preset-mlog/sync_blueprint_docs.py --check
