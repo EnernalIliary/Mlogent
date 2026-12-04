@@ -8,6 +8,7 @@ package does not contain: no fastembed, no sqlite index, no network.
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import subprocess
 import sys
@@ -75,16 +76,41 @@ class Ranking(unittest.TestCase):
         scores = [h["score"] for h in hits]
         self.assertEqual(scores, sorted(scores, reverse=True))
 
-    def test_edit_invalidates_the_cache(self):
-        # The stamp is (count, newest mtime); touching a file must rebuild.
+    def test_touch_without_content_change_keeps_cache_stamp(self):
         target = os.path.join(ROOT, "knowledge", "01-execution", "E01-执行模型与预算.md")
         before = kb_grep.search("budget accumulator", k=1)
         stamp_before = kb_grep._stamp(os.path.join(ROOT, "knowledge"), False)
         os.utime(target, None)
         stamp_after = kb_grep._stamp(os.path.join(ROOT, "knowledge"), False)
         after = kb_grep.search("budget accumulator", k=1)
-        self.assertNotEqual(stamp_before, stamp_after)
+        self.assertEqual(stamp_before, stamp_after)
         self.assertEqual([h["path"] for h in before], [h["path"] for h in after])
+
+    def test_same_size_same_mtime_edit_invalidates_keyword_cache(self):
+        with tempfile.TemporaryDirectory(prefix="mlog-kbgrep-hash-") as directory:
+            root = os.path.join(directory, "knowledge")
+            os.makedirs(root)
+            source = os.path.join(root, "cache-fixture.md")
+            with open(source, "w", encoding="utf-8", newline="") as f:
+                f.write("alphaonly evidence\n")
+            before = os.stat(source)
+            self.assertEqual(kb_grep.search("alphaonly", k=1, root=root)[0]["content_hash"],
+                             hashlib.sha256(b"alphaonly evidence\n").hexdigest())
+            stamp_before = kb_grep._stamp(root, False)
+
+            with open(source, "w", encoding="utf-8", newline="") as f:
+                f.write("bravoonly evidence\n")
+            os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns))
+            after = os.stat(source)
+            self.assertEqual(after.st_size, before.st_size)
+            self.assertEqual(after.st_mtime_ns, before.st_mtime_ns)
+            self.assertNotEqual(stamp_before, kb_grep._stamp(root, False))
+            self.assertEqual(kb_grep.search("alphaonly", k=1, root=root), [])
+            hits = kb_grep.search("bravoonly", k=1, root=root)
+            self.assertEqual(len(hits), 1)
+            self.assertIn("bravoonly", hits[0]["snippet"])
+            self.assertEqual(hits[0]["content_hash"],
+                             hashlib.sha256(b"bravoonly evidence\n").hexdigest())
 
 
 class NoDependencies(unittest.TestCase):
@@ -105,7 +131,7 @@ class NoDependencies(unittest.TestCase):
         self.assertEqual(used & banned, set(), "kb_grep must stay dependency-free")
         # stdlib only: `cjken` is a sibling module in tools/ (the Chinese ->
         # English bridge), so importing it costs no dependency.
-        self.assertLessEqual(used, {"os", "re", "sys", "json", "__future__",
+        self.assertLessEqual(used, {"os", "re", "sys", "json", "hashlib", "__future__",
                                     "collections", "math", "typing", "cjken"},
                              "unexpected import: %s" % sorted(used))
 

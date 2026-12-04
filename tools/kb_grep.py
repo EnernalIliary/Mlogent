@@ -26,6 +26,7 @@ That is enough to rank "链接名 读档 重算" onto `E05-链接与@常量.md` 
 from __future__ import annotations
 
 import os
+import hashlib
 import re
 import sys
 
@@ -120,35 +121,51 @@ def load(root: str = DEFAULT_KNOWLEDGE, *, include_docs: bool = False) -> list[d
                     continue
                 full = os.path.join(dirpath, name)
                 rel = prefix + os.path.relpath(full, base).replace("\\", "/")
-                with open(full, encoding="utf-8", errors="replace") as source_file:
-                    text = source_file.read()
+                with open(full, "rb") as source_file:
+                    raw = source_file.read()
+                text = raw.decode("utf-8", errors="replace")
+                text = text.replace("\r\n", "\n").replace("\r", "\n")
+                content_hash = hashlib.sha256(raw).hexdigest()
                 for sec in _sections(rel, text):
+                    sec["content_hash"] = content_hash
                     docs.append(sec)
     _MEMO[(root, include_docs, stamp)] = docs
     return docs
 
 
 def _stamp(root: str, include_docs: bool) -> tuple:
-    """Cheap invalidation: file count plus the newest mtime.
+    """Content-address the complete Markdown source set used by the cache.
 
-    A long-lived MCP process should not re-read 6 MB per question, and a caller
-    who edits an article should not have to restart the server.
+    The corpus is small enough to hash on each lookup. Timestamps and file
+    counts can stay unchanged across an in-place edit, which would otherwise
+    let a long-lived MCP process rank old text while Read observes new bytes.
     """
-    newest, count = 0.0, 0
-    bases = [root] + ([os.path.join(ROOT, "docs")] if include_docs else [])
-    for base in bases:
+    bases = [(root, "knowledge/")]
+    if include_docs:
+        bases.append((os.path.join(ROOT, "docs"), "docs/"))
+    digest = hashlib.sha256()
+    count = 0
+    for base, prefix in bases:
         if not os.path.isdir(base):
             continue
-        for dirpath, _dirs, names in os.walk(base):
-            for name in names:
+        for dirpath, dirs, names in os.walk(base):
+            dirs[:] = sorted(dirs)
+            for name in sorted(names):
                 if not name.endswith(".md"):
                     continue
+                full = os.path.join(dirpath, name)
+                rel = prefix + os.path.relpath(full, base).replace("\\", "/")
                 try:
-                    newest = max(newest, os.path.getmtime(os.path.join(dirpath, name)))
-                    count += 1
+                    with open(full, "rb") as source_file:
+                        raw = source_file.read()
                 except OSError:
-                    pass
-    return (count, round(newest, 3))
+                    continue
+                encoded_path = rel.encode("utf-8", errors="surrogateescape")
+                digest.update(len(encoded_path).to_bytes(8, "big"))
+                digest.update(encoded_path)
+                digest.update(hashlib.sha256(raw).digest())
+                count += 1
+    return (count, digest.hexdigest())
 
 
 def _index(root: str, include_docs: bool) -> tuple:
@@ -205,7 +222,8 @@ def search(query: str, k: int = 6, *, root: str = DEFAULT_KNOWLEDGE,
         d = docs[i]
         out.append({"path": d["path"], "heading": d["heading"],
                     "start": d["start"], "end": d["end"],
-                    "score": round(score, 3), "snippet": _snippet(d["text"], q)})
+                    "score": round(score, 3), "snippet": _snippet(d["text"], q),
+                    "content_hash": d["content_hash"]})
     return out
 
 

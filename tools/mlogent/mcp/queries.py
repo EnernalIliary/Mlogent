@@ -302,7 +302,9 @@ def _keyword_snapshot(kind: str) -> tuple[dict, dict[str, Path]]:
 
     include_docs = kind == "all"
     allowed = {}
-    for section in kb_grep.load(include_docs=include_docs):
+    content_hashes = {}
+    for section in kb_grep.load(root=kb_grep.DEFAULT_KNOWLEDGE,
+                                include_docs=include_docs):
         rel = section.get("path")
         if not isinstance(rel, str):
             continue
@@ -317,8 +319,13 @@ def _keyword_snapshot(kind: str) -> tuple[dict, dict[str, Path]]:
         safe_path = _safe_source_path(path, roots)
         if safe_path is not None and safe_path.is_file():
             allowed[rel] = safe_path
-    records = [(rel, hashlib.sha256(path.read_bytes()).hexdigest())
-               for rel, path in allowed.items()]
+            content_hash = section.get("content_hash")
+            if isinstance(content_hash, str):
+                previous = content_hashes.setdefault(rel, content_hash)
+                if previous != content_hash:
+                    raise OSError("keyword source changed while building snapshot")
+    records = [(rel, content_hashes[rel]) for rel in sorted(allowed)
+               if rel in content_hashes]
     scope = "keyword_all" if include_docs else "keyword_knowledge"
     return ({"scope": scope, "corpus_sha256": _manifest_sha256(records)}, allowed)
 
@@ -806,8 +813,9 @@ def _compact_search(args: dict) -> dict:
     for i, hit in enumerate(raw_hits, 1):
         item = _compact_hit(hit, scope=hit_scope, snapshot=snapshot,
                             rank=requested_offset + i, allowed_paths=allowed_paths,
-                            require_indexed_hash=(partial_source_snapshot
-                                                  and hit_scope == "knowledge"))
+                            require_indexed_hash=(hit_scope.startswith("keyword_")
+                                                  or (partial_source_snapshot
+                                                      and hit_scope == "knowledge")))
         if item.get("evidence_ref"):
             compact.append(item)
     unavailable_hits = len(raw_hits) - len(compact)

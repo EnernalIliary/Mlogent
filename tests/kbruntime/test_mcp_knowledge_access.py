@@ -290,7 +290,7 @@ class McpKnowledgeAccess(unittest.TestCase):
             patches, good, _missing, _db = self._partial_source_fixture(directory)
             hit = self._indexed_hit("knowledge/01-execution/E01-执行预算.md",
                                     good.read_text(encoding="utf-8"))
-            hit.pop("content_hash")
+            hit["content_hash"] = hashlib.sha256(good.read_bytes()).hexdigest()
             with ExitStack() as stack:
                 for item in patches:
                     stack.enter_context(item)
@@ -317,6 +317,62 @@ class McpKnowledgeAccess(unittest.TestCase):
                                           "evidence_ref": result["hits"][0]["evidence_ref"]})
                 self.assertEqual(read["status"], "ok", read)
                 self.assertIn("instructionsPerTick", read["text"])
+
+    def test_keyword_search_and_read_share_same_size_same_mtime_content(self):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-keyword-hash-") as directory:
+            root = Path(directory)
+            knowledge_dir = root / "knowledge"
+            knowledge_dir.mkdir()
+            source = knowledge_dir / "cache-fixture.md"
+            source.write_text("alphaonly evidence\n", encoding="utf-8", newline="")
+            before = source.stat()
+            base_snapshot = {
+                "corpus_sha256": "c" * 64,
+                "source_revision": "test-revision",
+                "source_worktree_dirty": False,
+                "knowledge_index_sha256": "i" * 64,
+                "index": {"state": "available"},
+                "source_snapshot_partial": False,
+                "_allowed_paths": {},
+            }
+
+            def keyword_search(args):
+                return {"mode": "keyword", "count": 1,
+                        "hits": kb_grep.search(args["query"], k=6,
+                                               root=str(knowledge_dir))}
+
+            with ExitStack() as stack:
+                stack.enter_context(patch.object(kb_grep, "ROOT", str(root)))
+                stack.enter_context(patch.object(kb_grep, "DEFAULT_KNOWLEDGE",
+                                                 str(knowledge_dir)))
+                stack.enter_context(patch.object(queries, "_knowledge_snapshot",
+                                                 return_value=dict(base_snapshot)))
+                stack.enter_context(patch.object(queries, "_knowledge_legacy",
+                                                 side_effect=keyword_search))
+
+                old_search = queries.knowledge({"query": "alphaonly",
+                                                "response_mode": "compact"})
+                self.assertTrue(old_search["hits"], old_search)
+                old_ref = old_search["hits"][0]["evidence_ref"]
+                self.assertIn("alphaonly", old_search["hits"][0]["excerpt"])
+
+                source.write_text("bravoonly evidence\n", encoding="utf-8", newline="")
+                os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns))
+                after = source.stat()
+                self.assertEqual(after.st_size, before.st_size)
+                self.assertEqual(after.st_mtime_ns, before.st_mtime_ns)
+
+                new_search = queries.knowledge({"query": "bravoonly",
+                                                "response_mode": "compact"})
+                self.assertEqual(len(new_search["hits"]), 1)
+                self.assertIn("bravoonly", new_search["hits"][0]["excerpt"])
+                self.assertNotIn("alphaonly", new_search["hits"][0]["excerpt"])
+                new_read = queries.knowledge({"action": "read",
+                                              "evidence_ref": new_search["hits"][0]["evidence_ref"]})
+                self.assertEqual(new_read["status"], "ok", new_read)
+                self.assertIn("bravoonly", new_read["text"])
+                old_read = queries.knowledge({"action": "read", "evidence_ref": old_ref})
+                self.assertEqual(old_read["error"]["code"], "stale_evidence")
 
     def test_full_search_does_not_require_a_complete_source_snapshot(self):
         legacy = {"count": 1, "mode": "hybrid", "hits": [{"path": "legacy"}]}
