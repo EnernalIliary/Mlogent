@@ -4,12 +4,14 @@ from __future__ import annotations
 import json
 import hashlib
 from contextlib import redirect_stderr, redirect_stdout
+import math
 import os
 from pathlib import Path
 import sqlite3
 import sys
 import struct
 import tempfile
+import types
 import unittest
 from contextlib import ExitStack, closing
 from io import StringIO
@@ -176,6 +178,65 @@ class McpKnowledgeAccess(unittest.TestCase):
             def embed(self, _texts):
                 yield [1.0, 0.0]
 
+        class Vector:
+            def __init__(self, values):
+                self.values = list(values)
+
+            def __iter__(self):
+                return iter(self.values)
+
+            def __len__(self):
+                return len(self.values)
+
+            def __getitem__(self, index):
+                return self.values[index]
+
+            def __neg__(self):
+                return Vector([-value for value in self.values])
+
+            def __mul__(self, other):
+                if isinstance(other, Vector):
+                    return Vector([left * right for left, right in zip(self.values, other.values)])
+                return Vector([value * other for value in self.values])
+
+            def __add__(self, other):
+                return Vector([value + other for value in self.values])
+
+            def __truediv__(self, other):
+                return Vector([left / right for left, right in zip(self.values, other.values)])
+
+        class Matrix:
+            def __init__(self, rows):
+                self.rows = rows
+
+            def __matmul__(self, vector):
+                return Vector([sum(value * query for value, query in zip(row, vector.values))
+                               for row in self.rows])
+
+        class Flat:
+            def __init__(self, values):
+                self.values = values
+
+            def reshape(self, rows, columns):
+                if columns == -1:
+                    columns = len(self.values) // rows
+                return Matrix([self.values[start:start + columns]
+                               for start in range(0, len(self.values), columns)])
+
+        def norm(value, axis=None):
+            if axis == 1:
+                return Vector([math.sqrt(sum(component * component for component in row))
+                               for row in value.rows])
+            return math.sqrt(sum(component * component for component in value.values))
+
+        fake_numpy = types.ModuleType("numpy")
+        fake_numpy.float32 = "float32"
+        fake_numpy.asarray = lambda values, dtype=None: Vector(values)
+        fake_numpy.frombuffer = lambda value, dtype=None: Flat(
+            [item[0] for item in struct.iter_unpack("<f", value)])
+        fake_numpy.argsort = lambda values: sorted(range(len(values)), key=values.__getitem__)
+        fake_numpy.linalg = types.SimpleNamespace(norm=norm)
+
         for mode in ("sparse", "dense", "hybrid"):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory(
                     prefix="mlog-kb-cli-mcp-mode-") as directory:
@@ -211,6 +272,7 @@ class McpKnowledgeAccess(unittest.TestCase):
                     stack.enter_context(patch.object(kb, "_corpus_metadata", return_value={}))
                     stack.enter_context(patch.object(kb, "_embedder", return_value=FakeEmbedder()))
                     stack.enter_context(patch.object(kb, "_sparse", return_value=sparse_hits))
+                    stack.enter_context(patch.dict(sys.modules, {"numpy": fake_numpy}))
                     stack.enter_context(patch.object(queries, "_structured_lookup", return_value=None))
                     stack.enter_context(patch("official_terms.lookup", return_value=[]))
                     stack.enter_context(patch.object(
