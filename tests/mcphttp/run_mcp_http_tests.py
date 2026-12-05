@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
@@ -1092,6 +1093,76 @@ class ProfileOAuth(unittest.TestCase):
         reused = mlog_oauth.route("POST", "/token", {}, {}, refresh_body)
         self.assertEqual(refreshed[0], 200)
         self.assertEqual(reused[0], 400)
+
+    def test_http_bearer_uses_oauth_profile_for_tools_list_and_direct_calls(self):
+        users_file = Path(self.temp.name) / "users.json"
+        users_file.write_text(json.dumps({
+            "static_profile": "reader",
+            "profiles": {"c2_mlog_kb_only": {
+                "label": "C2 mlog_kb only", "rpm": 30,
+                "repo_code": False, "tools": ["mlog_kb"],
+            }},
+        }), encoding="utf-8")
+        profile_file_patch = patch.object(mlog_acl, "USERS_FILE", str(users_file))
+        profile_file_patch.start()
+        self.addCleanup(profile_file_patch.stop)
+        client = self._register()
+        redirect_uri = client["redirect_uris"][0]
+        with patch.object(mlog_acl, "match_password", return_value={
+                    "name": "github:123", "profile": "c2_mlog_kb_only",
+                }):
+            code, verifier = self._authorize(client, redirect_uri)
+        token_response = mlog_oauth.route("POST", "/token", {}, {}, self._body({
+            "grant_type": "authorization_code", "client_id": client["client_id"],
+            "redirect_uri": redirect_uri, "code": code, "code_verifier": verifier,
+        }))
+        self.assertEqual(token_response[0], 200)
+        access_token = json.loads(token_response[2])["access_token"]
+        self.assertEqual(mlog_oauth.resolve(access_token)["profile"], "c2_mlog_kb_only")
+
+        server = mlog_mcp_http_profiles.Server(
+            ("127.0.0.1", 0), mlog_mcp_http_profiles.Handler,
+            token="required-static-token", quiet=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join, 2)
+        self.addCleanup(server.shutdown)
+
+        def fake_core(payload, emit):
+            if payload.get("method") != "tools/list":
+                raise AssertionError("restricted tools/call reached MCP backend")
+            emit({"jsonrpc": "2.0", "id": payload.get("id"), "result": {
+                "tools": [
+                    {"name": "mlog_kb", "description": "Knowledge search",
+                     "inputSchema": {"properties": {"kind": {
+                         "enum": ["knowledge", "all", "code"],
+                     }}}},
+                    {"name": "mlog_sim", "description": "Simulation",
+                     "inputSchema": {"properties": {}}},
+                ],
+            }})
+
+        def post(payload):
+            connection = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+            connection.request("POST", "/mcp", body=json.dumps(payload), headers={
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + access_token,
+            })
+            response = connection.getresponse()
+            result = (response.status, json.loads(response.read()))
+            connection.close()
+            return result
+
+        with patch.object(mlog_mcp_http_profiles.M, "handle", side_effect=fake_core):
+            status, listed = post({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+            self.assertEqual(status, 200)
+            self.assertEqual([tool["name"] for tool in listed["result"]["tools"]], ["mlog_kb"])
+            self.assertNotIn("code", listed["result"]["tools"][0]["inputSchema"]["properties"]["kind"]["enum"])
+            status, denied = post({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                                   "params": {"name": "mlog_sim", "arguments": {}}})
+            self.assertEqual(status, 200)
+            self.assertTrue(denied["result"]["isError"])
 
     def test_registration_rejects_untrusted_or_malformed_redirect_uris(self):
         for uris in (
