@@ -89,18 +89,29 @@ def _calibration_only(database: Path, rows: list[dict], controlled: bool) -> tup
         cjken.table(force=True)
 
 
-def _slice_check(database: Path) -> dict:
+def _top_candidates(hits: list[dict]) -> list[dict]:
+    return [{"rank": rank, "path": hit.get("path"),
+             "line_range": {"start": hit.get("start"), "end": hit.get("end")},
+             "score": hit.get("score")}
+            for rank, hit in enumerate(hits, 1)]
+
+
+def _slice_check(database: Path, controlled: bool) -> dict:
     samples, _raw = remote.load_samples(remote.DEFAULT_SLICE, remote.FROZEN_SAMPLE_COUNT)
     kb.DB_PATH = database.resolve()
     kb.ONLY_KNOWLEDGE = True
-    expected_rows = [sample for sample in samples
-                     if remote._expected_evidence_references(sample)]
-    covered_ids, missing_ids = [], []
-    no_evidence = []
-    for sample in samples:
-        refs = remote._expected_evidence_references(sample)
-        hits = kb._search_unlocked(sample["query"], k=3, scope="knowledge", mode="sparse")
-        if refs:
+    old_terms = cjken._CONTROLLED_TERMS
+    try:
+        if not controlled:
+            cjken._CONTROLLED_TERMS = ()
+        cjken.table(force=True)
+        kb.cjken = cjken
+        covered_ids, missing_ids = [], []
+        no_evidence = []
+        candidates_by_sample = []
+        for sample in samples:
+            refs = remote._expected_evidence_references(sample)
+            hits = kb._search_unlocked(sample["query"], k=3, scope="knowledge", mode="sparse")
             matched = any(
                 remote._expected_evidence_match({
                     "path": hit.get("path"),
@@ -108,21 +119,84 @@ def _slice_check(database: Path) -> dict:
                                    "unit": "source_line"},
                 }, reference)
                 for hit in hits for reference in refs)
-            (covered_ids if matched else missing_ids).append(sample["sample_id"])
-        elif remote._expected_no_evidence(sample, refs):
-            no_evidence.append({"sample_id": sample["sample_id"],
-                                "status": "unadjudicated_hit" if hits else "expected_no_hit",
-                                "hit_count": len(hits)})
-    return {
-        "slice_sha256": remote._sha256(remote.DEFAULT_SLICE.read_bytes()),
-        "sample_count": len(samples),
-        "expected_evidence_sample_count": len(expected_rows),
-        "search_path_range_covered_count": len(covered_ids),
-        "search_path_range_covered_ids": covered_ids,
-        "search_path_range_missing_ids": missing_ids,
-        "expected_no_evidence": no_evidence,
-        "read_integrity": "NOT_RUN; local index search only",
-    }
+            if refs:
+                (covered_ids if matched else missing_ids).append(sample["sample_id"])
+            elif remote._expected_no_evidence(sample, refs):
+                no_evidence.append({"sample_id": sample["sample_id"],
+                                    "status": "unadjudicated_hit" if hits else "expected_no_hit",
+                                    "hit_count": len(hits)})
+            expanded, matched_terms = cjken.expand(sample["query"])
+            candidates_by_sample.append({
+                "sample_id": sample["sample_id"],
+                "expanded_terms": [{"term": term, "aliases": aliases}
+                                   for term, aliases in matched_terms],
+                "expanded_query": expanded,
+                "top3": _top_candidates(hits),
+            })
+        return {
+            "controlled_terms_enabled": controlled,
+            "slice_sha256": remote._sha256(remote.DEFAULT_SLICE.read_bytes()),
+            "sample_count": len(samples),
+            "expected_evidence_sample_count": len([sample for sample in samples
+                                                    if remote._expected_evidence_references(sample)]),
+            "search_path_range_covered_count": len(covered_ids),
+            "search_path_range_covered_ids": covered_ids,
+            "search_path_range_missing_ids": missing_ids,
+            "expected_no_evidence": no_evidence,
+            "top3_candidates_by_sample": candidates_by_sample,
+            "read_integrity": "NOT_RUN; local index search only",
+        }
+    finally:
+        cjken._CONTROLLED_TERMS = old_terms
+        cjken.table(force=True)
+
+
+def _reviewed_target_candidates(database: Path) -> dict:
+    """Keep path, physical range, rank and score for the three focused misses."""
+    samples, _raw = remote.load_samples(remote.DEFAULT_SLICE, remote.FROZEN_SAMPLE_COUNT)
+    target_ids = {"BENCH.0010", "BENCH.0100", "AMB-V1-002"}
+    selected = [sample for sample in samples if sample["sample_id"] in target_ids]
+    if {sample["sample_id"] for sample in selected} != target_ids:
+        raise ValueError("frozen C2 slice is missing one of the three reviewed target samples")
+    kb.DB_PATH = database.resolve()
+    kb.ONLY_KNOWLEDGE = True
+    old_terms = cjken._CONTROLLED_TERMS
+    reports = {}
+    try:
+        for controlled in (False, True):
+            if controlled:
+                cjken._CONTROLLED_TERMS = old_terms
+            else:
+                cjken._CONTROLLED_TERMS = ()
+            cjken.table(force=True)
+            kb.cjken = cjken
+            mode = "with_controlled_terms" if controlled else "without_controlled_terms"
+            mode_rows = []
+            for sample in selected:
+                expanded, matched = cjken.expand(sample["query"])
+                hits = kb._search_unlocked(sample["query"], k=3,
+                                           scope="knowledge", mode="sparse")
+                mode_rows.append({
+                    "sample_id": sample["sample_id"], "query": sample["query"],
+                    "expanded_query": expanded,
+                    "matched_terms": [{"term": term, "aliases": aliases}
+                                      for term, aliases in matched],
+                    "top3": _top_candidates(hits),
+                    "target_match_at_3": any(
+                        remote._expected_evidence_match({
+                            "path": hit.get("path"),
+                            "line_range": {"start": hit.get("start"),
+                                           "end": hit.get("end"),
+                                           "unit": "source_line"},
+                        }, reference)
+                        for hit in hits
+                        for reference in remote._expected_evidence_references(sample)),
+                })
+            reports[mode] = mode_rows
+    finally:
+        cjken._CONTROLLED_TERMS = old_terms
+        cjken.table(force=True)
+    return reports
 
 
 def _golden_metrics(database: Path, controlled: bool) -> dict:
@@ -187,7 +261,11 @@ def evaluate(database: Path) -> dict:
             "baseline_without_controlled_terms": golden_baseline,
             "with_controlled_terms": golden_controlled,
         },
-        "frozen_c2_slice_offline_search_check": _slice_check(database),
+        "reviewed_target_top3_candidates": _reviewed_target_candidates(database),
+        "frozen_c2_slice_offline_search_check": {
+            "without_controlled_terms": _slice_check(database, controlled=False),
+            "with_controlled_terms": _slice_check(database, controlled=True),
+        },
         "limitations": [
             "Path overlap is a retrieval coverage measure, not an answerability judgment.",
             "Unmatched paths are unadjudicated candidates, not confirmed semantic false positives.",
