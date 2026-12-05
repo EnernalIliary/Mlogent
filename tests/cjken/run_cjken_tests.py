@@ -86,6 +86,18 @@ class Expansion(unittest.TestCase):
         out, _ = cjken.expand("parallax 差扰")
         self.assertEqual(out.lower().count("parallax"), 1, out)
 
+    def test_controlled_world_heat_terms_expand_without_rewriting_the_query(self):
+        query = "熔渣加热器贴着同队工厂能给它多少热量？"
+        expanded, hits = cjken.expand(query)
+        self.assertTrue(expanded.startswith(query), expanded)
+        terms = dict(hits)
+        self.assertIn("slag-heater", terms["熔渣加热器"])
+        self.assertIn("adjacent", terms["贴着"])
+        self.assertIn("same-team", terms["同队"])
+        self.assertIn("heat", terms["热量"])
+        self.assertNotIn("工厂", terms, "generic factory wording is too broad to expand safely")
+        self.assertNotIn("热", cjken.table(), "a single common character is too broad to expand")
+
     def test_the_escape_hatch_disables_it(self):
         os.environ["MLOG_NO_EXPAND"] = "1"
         try:

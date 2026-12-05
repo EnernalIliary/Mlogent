@@ -123,6 +123,12 @@ jobs:
       - name: Remote MCP C2 runner unit tests
         run: python tests/kbruntime/test_mcp_remote_acceptance.py
 
+      - name: Chinese-English retrieval terminology
+        run: python tests/cjken/run_cjken_tests.py
+
+      - name: Sparse cross-language retrieval regression
+        run: python tests/kbruntime/test_sparse_cross_language_recall.py
+
   mcp-sdk-v2-spike:
     name: MCP Python SDK v2 C0.1 spike (isolated)
     runs-on: ubuntu-latest

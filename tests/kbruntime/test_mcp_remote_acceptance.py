@@ -13,7 +13,7 @@ import run_mcp_remote_acceptance as remote
 
 class RemoteAcceptanceHelpersTest(unittest.TestCase):
     def _run_sparse_sample(self, read_result=None, *, evidence=None, snapshot_overrides=None,
-                           index_overrides=None):
+                           index_overrides=None, sample=None, compact_overrides=None):
         corpus = "a" * 64
         snapshot = {
             "corpus_sha256": corpus,
@@ -42,10 +42,33 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
                 })
             else:
                 line_range = evidence.get("line_range")
+                bounds = remote._source_line_bounds(line_range)
+                line_count = (bounds[1] - bounds[0] + 1) if bounds else 2
+                text = ("read content\nsecond line" if line_count == 2 else
+                        "\n".join("read content" if index == 0 else "line"
+                                  for index in range(line_count)))
                 read_result.update({
                     "line_range": dict(line_range) if isinstance(line_range, dict) else line_range,
-                    "text": "read content\nsecond line", "truncated": False,
+                    "text": text, "truncated": False,
                 })
+
+        expected = {"sample_id": "S-1", "query": "test",
+                    "b2_corpus_sha256": corpus,
+                    "knowledge_answerability": "answerable",
+                    "expected_dispositions": ["answer"]}
+        if evidence.get("path"):
+            reference = {"path": evidence["path"],
+                         "evidence_role": "direct_active_kb_support"}
+            if evidence.get("selector"):
+                reference["selector"] = evidence["selector"]
+            elif isinstance(evidence.get("line_range"), dict):
+                bounds = remote._source_line_bounds(evidence["line_range"])
+                if bounds:
+                    reference["line_ranges"] = [[bounds[0], bounds[1]]]
+            expected["evidence_refs"] = [reference]
+        else:
+            expected["evidence_refs"] = []
+        expected.update(sample or {})
 
         class Client:
             read_calls = 0
@@ -63,17 +86,17 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
                 if arguments.get("action") == "read":
                     self.read_calls += 1
                     return read_result, 10, 1.0
-                return {
+                result = {
                     "mode": "sparse", "status": "ok", "degraded": True,
                     "degradation_reason": "embedding_runtime_unavailable",
                     "hits": [evidence], "snapshot": snapshot,
-                }, 10, 1.0
+                }
+                if compact_overrides:
+                    result.update(compact_overrides)
+                return result, 10, 1.0
 
         client = Client()
-        report = remote.run(client, [{
-            "sample_id": "S-1", "query": "test",
-            "b2_corpus_sha256": corpus,
-        }], b"slice", "sparse")
+        report = remote.run(client, [expected], b"slice", "sparse")
         return report, client
 
     def test_normalize_mcp_url_adds_endpoint_path(self):
@@ -262,8 +285,49 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
             "truncated": True,
         }
         report, _ = self._run_sparse_sample(truncated)
-        self.assertEqual(report["status"], "PARTIAL")
+        self.assertEqual(report["status"], "FAIL")
         self.assertEqual(report["rows"][0]["read_status"], "ok")
+        self.assertFalse(report["rows"][0]["read_matches_expected_reference"])
+        self.assertEqual(report["read_integrity"]["expected_evidence_valid_read_count"], 1)
+        self.assertEqual(report["read_integrity"]["expected_evidence_without_valid_read_count"], 0)
+
+    def test_truncated_read_must_cover_the_adjudicated_range(self):
+        evidence = {
+            "evidence_ref": "ev1_abcdefghijklmnopqrstuvwx",
+            "path": "knowledge/a.md", "content_sha256": "c" * 64,
+            "line_range": {"start": 1, "end": 100, "unit": "source_line"},
+        }
+        read_result = {
+            "status": "ok", "evidence_ref": evidence["evidence_ref"],
+            "path": evidence["path"], "content_sha256": evidence["content_sha256"],
+            "line_range": {"start": 1, "end": 20, "unit": "source_line"},
+            "text": "\n".join(f"line {number}" for number in range(1, 21)),
+            "truncated": True,
+        }
+        sample = {"evidence_refs": [{
+            "path": evidence["path"], "line_ranges": [[50, 60]],
+            "evidence_role": "direct_active_kb_support",
+        }]}
+        report, _ = self._run_sparse_sample(read_result, evidence=evidence, sample=sample)
+        row = report["rows"][0]
+        self.assertEqual(row["read_status"], "ok")
+        self.assertEqual(row["read_completeness"], "truncated")
+        self.assertFalse(row["read_matches_expected_reference"])
+        self.assertEqual(row["expected_evidence_coverage"], "read_did_not_match_expected_reference")
+        self.assertEqual(report["evidence_coverage"]["covered_sample_count"], 0)
+        self.assertEqual(report["read_integrity"]["expected_evidence_valid_read_count"], 1)
+        self.assertEqual(report["read_integrity"]["expected_evidence_without_valid_read_count"], 0)
+        self.assertEqual(report["status"], "FAIL")
+
+    def test_retrieval_mismatch_does_not_count_as_invalid_read(self):
+        expected = {"path": "knowledge/other.md", "line_ranges": [[1, 2]],
+                    "evidence_role": "direct_active_kb_support"}
+        report, _ = self._run_sparse_sample(sample={"evidence_refs": [expected]})
+        self.assertEqual(report["rows"][0]["expected_evidence_coverage"], "path_or_range_mismatch")
+        self.assertEqual(report["rows"][0]["read_status"], "ok")
+        self.assertEqual(report["read_integrity"]["expected_evidence_valid_read_count"], 1)
+        self.assertEqual(report["read_integrity"]["expected_evidence_without_valid_read_count"], 0)
+        self.assertEqual(report["evidence_coverage"]["covered_sample_count"], 0)
 
     def test_structured_read_requires_matching_selector_and_nonempty_record(self):
         evidence = {
@@ -418,6 +482,77 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
         self.assertEqual(report["status"], "FAIL")
         self.assertTrue(any(item["check"] == "expected_mode_exercised"
                             for item in report["failures"]))
+
+    def test_expected_no_evidence_is_a_valid_refusal_without_read(self):
+        report, client = self._run_sparse_sample(
+            sample={"knowledge_answerability": "unsupported",
+                    "expected_dispositions": ["abstain", "clarify"],
+                    "evidence_refs": []},
+            compact_overrides={"status": "no_hits", "hits": [], "unavailable_hits": 0},
+        )
+        row = report["rows"][0]
+        self.assertEqual(row["expected_no_evidence"], "expected_no_hit")
+        self.assertEqual(row["read_status"], "not_attempted")
+        self.assertEqual(client.read_calls, 0)
+        self.assertEqual(report["expected_no_evidence_handling"]["correct_no_hit_count"], 1)
+        self.assertEqual(report["read_integrity"]["attempted_count"], 0)
+        self.assertEqual(report["failures"], [])
+
+    def test_hit_for_expected_no_evidence_is_unadjudicated_not_relevant(self):
+        report, client = self._run_sparse_sample(
+            sample={"knowledge_answerability": "unsupported",
+                    "expected_dispositions": ["abstain", "clarify"],
+                    "evidence_refs": []},
+        )
+        row = report["rows"][0]
+        self.assertEqual(row["expected_no_evidence"], "unadjudicated_hit")
+        self.assertEqual(report["expected_no_evidence_handling"]["unadjudicated_hit_count"], 1)
+        self.assertEqual(report["evidence_coverage"]["covered_sample_count"], 0)
+        self.assertEqual(client.read_calls, 1)
+        self.assertTrue(any(item["check"] == "expected_no_evidence"
+                            for item in report["failures"]))
+
+    def test_expected_evidence_requires_matching_path_and_range(self):
+        for label, reference in (
+            ("wrong path", {"path": "knowledge/other.md", "line_ranges": [[1, 2]],
+                            "evidence_role": "direct_active_kb_support"}),
+            ("wrong range", {"path": "knowledge/a.md", "line_ranges": [[20, 21]],
+                             "evidence_role": "direct_active_kb_support"}),
+        ):
+            with self.subTest(result=label):
+                report, _ = self._run_sparse_sample(sample={"evidence_refs": [reference]})
+                self.assertEqual(report["rows"][0]["read_status"], "ok")
+                self.assertNotEqual(report["rows"][0]["expected_evidence_coverage"], "covered")
+                self.assertTrue(any(item["check"] == "expected_evidence_coverage"
+                                    for item in report["failures"]))
+
+    def test_expected_range_matching_respects_partial_source_roles(self):
+        evidence = {"path": "knowledge/02-world/W05-heat.md",
+                    "line_range": {"start": 47, "end": 63, "unit": "source_line"}}
+        challenge = {"path": "knowledge/02-world/W05-heat.md",
+                     "line_ranges": [[49, 64]], "evidence_role": "challenge_interpretation"}
+        partial = {"path": "knowledge/02-world/W05-heat.md",
+                   "line_ranges": [[63, 300]],
+                   "evidence_role": "related_active_kb_context_not_sufficient"}
+        self.assertTrue(remote._expected_evidence_match(evidence, challenge))
+        self.assertTrue(remote._expected_evidence_match(evidence, partial))
+        direct_nonoverlap = {**challenge, "line_ranges": [[1, 20]]}
+        self.assertFalse(remote._expected_evidence_match(evidence, direct_nonoverlap))
+
+    def test_frozen_no_evidence_and_heat_rows_use_their_adjudicated_contracts(self):
+        samples, _raw = remote.load_samples(remote.DEFAULT_SLICE, 15)
+        unsupported = next(sample for sample in samples if sample["sample_id"] == "BENCH.0084")
+        self.assertEqual(unsupported["evidence_refs"], [])
+        self.assertTrue(remote._expected_no_evidence(
+            unsupported, remote._expected_evidence_references(unsupported)))
+
+        heat = next(sample for sample in samples if sample["sample_id"] == "AMB-V1-005")
+        expected = remote._expected_evidence_references(heat)
+        self.assertTrue(expected)
+        self.assertTrue(remote._expected_evidence_match({
+            "path": "knowledge/02-world/W05-heat.md",
+            "line_range": {"start": 47, "end": 63, "unit": "source_line"},
+        }, expected[0]))
 
     def test_load_samples_rejects_validation_rows(self):
         import tempfile
