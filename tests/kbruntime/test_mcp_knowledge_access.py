@@ -754,6 +754,13 @@ class McpKnowledgeAccess(unittest.TestCase):
             def embed(self, texts):
                 return [[1.0, 0.0] for _text in texts]
 
+        class FakeArray:
+            def tobytes(self):
+                return struct.pack("<2f", 1.0, 0.0)
+
+        numpy_stub = types.ModuleType("numpy")
+        numpy_stub.asarray = lambda _values, dtype=None: FakeArray()
+
         with tempfile.TemporaryDirectory(prefix="mlog-kb-data-build-fields-") as directory:
             root = Path(directory)
             knowledge = root / "knowledge"
@@ -773,6 +780,7 @@ class McpKnowledgeAccess(unittest.TestCase):
                 stack.enter_context(patch.object(kb, "_corpus", return_value=[]))
                 stack.enter_context(patch.object(kb, "_corpus_metadata", return_value={}))
                 stack.enter_context(patch.object(kb, "_embedder", return_value=FakeEmbedder()))
+                stack.enter_context(patch.dict(sys.modules, {"numpy": numpy_stub}))
                 with closing(sqlite3.connect(db)) as conn:
                     kb._build_index(conn, db, quiet=True)
 
