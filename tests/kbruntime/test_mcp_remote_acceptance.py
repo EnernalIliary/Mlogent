@@ -285,8 +285,49 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
             "truncated": True,
         }
         report, _ = self._run_sparse_sample(truncated)
-        self.assertEqual(report["status"], "PARTIAL")
+        self.assertEqual(report["status"], "FAIL")
         self.assertEqual(report["rows"][0]["read_status"], "ok")
+        self.assertFalse(report["rows"][0]["read_matches_expected_reference"])
+        self.assertEqual(report["read_integrity"]["expected_evidence_valid_read_count"], 1)
+        self.assertEqual(report["read_integrity"]["expected_evidence_without_valid_read_count"], 0)
+
+    def test_truncated_read_must_cover_the_adjudicated_range(self):
+        evidence = {
+            "evidence_ref": "ev1_abcdefghijklmnopqrstuvwx",
+            "path": "knowledge/a.md", "content_sha256": "c" * 64,
+            "line_range": {"start": 1, "end": 100, "unit": "source_line"},
+        }
+        read_result = {
+            "status": "ok", "evidence_ref": evidence["evidence_ref"],
+            "path": evidence["path"], "content_sha256": evidence["content_sha256"],
+            "line_range": {"start": 1, "end": 20, "unit": "source_line"},
+            "text": "\n".join(f"line {number}" for number in range(1, 21)),
+            "truncated": True,
+        }
+        sample = {"evidence_refs": [{
+            "path": evidence["path"], "line_ranges": [[50, 60]],
+            "evidence_role": "direct_active_kb_support",
+        }]}
+        report, _ = self._run_sparse_sample(read_result, evidence=evidence, sample=sample)
+        row = report["rows"][0]
+        self.assertEqual(row["read_status"], "ok")
+        self.assertEqual(row["read_completeness"], "truncated")
+        self.assertFalse(row["read_matches_expected_reference"])
+        self.assertEqual(row["expected_evidence_coverage"], "read_did_not_match_expected_reference")
+        self.assertEqual(report["evidence_coverage"]["covered_sample_count"], 0)
+        self.assertEqual(report["read_integrity"]["expected_evidence_valid_read_count"], 1)
+        self.assertEqual(report["read_integrity"]["expected_evidence_without_valid_read_count"], 0)
+        self.assertEqual(report["status"], "FAIL")
+
+    def test_retrieval_mismatch_does_not_count_as_invalid_read(self):
+        expected = {"path": "knowledge/other.md", "line_ranges": [[1, 2]],
+                    "evidence_role": "direct_active_kb_support"}
+        report, _ = self._run_sparse_sample(sample={"evidence_refs": [expected]})
+        self.assertEqual(report["rows"][0]["expected_evidence_coverage"], "path_or_range_mismatch")
+        self.assertEqual(report["rows"][0]["read_status"], "ok")
+        self.assertEqual(report["read_integrity"]["expected_evidence_valid_read_count"], 1)
+        self.assertEqual(report["read_integrity"]["expected_evidence_without_valid_read_count"], 0)
+        self.assertEqual(report["evidence_coverage"]["covered_sample_count"], 0)
 
     def test_structured_read_requires_matching_selector_and_nonempty_record(self):
         evidence = {

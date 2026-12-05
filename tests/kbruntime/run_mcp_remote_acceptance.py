@@ -284,6 +284,32 @@ def _expected_evidence_match(evidence: dict, reference: dict) -> bool:
     return False
 
 
+def _read_matches_expected_reference(read: dict, reference: dict) -> bool:
+    """Verify that the payload actually returned by Read contains the reviewed evidence."""
+    read_evidence = {
+        "path": read.get("path"),
+        "selector": read.get("selector"),
+        "line_range": read.get("line_range"),
+    }
+    if not _expected_evidence_match(read_evidence, reference):
+        return False
+
+    expected_path = reference.get("path")
+    expected_selector = reference.get("selector")
+    if expected_selector is None and isinstance(expected_path, str) and "#" in expected_path:
+        _path, _separator, expected_selector = expected_path.partition("#")
+    if expected_selector is None:
+        return True
+
+    match = re.fullmatch(r"id=([A-Za-z0-9_.-]{1,128})", expected_selector)
+    record = read.get("record")
+    if match is None or not isinstance(record, dict) or not record:
+        return False
+    if read.get("selector") != expected_selector or str(record.get("id")) != match.group(1):
+        return False
+    return _has_nonempty_content({key: value for key, value in record.items() if key != "id"})
+
+
 def _has_search_hit(result: dict) -> bool:
     """Count unreferenced compact candidates as hits, not as a safe abstention."""
     if result.get("hits") or isinstance(result.get("citation"), dict):
@@ -613,6 +639,8 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
         read_status, n_read, t_read = "not_attempted", 0, None
         read_attempted = False
         read_truncated = None
+        read_result = None
+        read_matches_expected_reference = None
         read_path, line_range = evidence.get("path"), evidence.get("line_range")
         digest = evidence.get("content_sha256")
         no_evidence_status = None
@@ -640,6 +668,7 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
             try:
                 read_attempted = True
                 read, n_read, t_read = client.call_kb({"action": "read", "evidence_ref": ref})
+                read_result = read
                 read_status = str(read.get("status") or "missing")
                 if read_status != "ok":
                     failures.append({"sample_id": sid, "check": "evidence_read",
@@ -676,6 +705,11 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
                 read_status = "error"
                 failures.append({"sample_id": sid, "check": "evidence_read", "reason": str(exc)})
 
+        if expected_refs and read_status == "ok":
+            read_matches_expected_reference = any(
+                _read_matches_expected_reference(read_result, target)
+                for target in expected_refs)
+
         coverage_status = "not_required" if not expected_refs else "unmatched_search_evidence"
         matched_role = None
         if expected_refs:
@@ -690,7 +724,8 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
             else:
                 matched_reference = next(
                     (target for target in expected_refs
-                     if _expected_evidence_match(evidence, target)), None)
+                     if (_expected_evidence_match(evidence, target)
+                         and _read_matches_expected_reference(read_result, target))), None)
                 if matched_reference is None:
                     coverage_status = "read_did_not_match_expected_reference"
                 else:
@@ -717,6 +752,7 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
             "embedding_dimensions": index.get("embedding_dimensions"),
             "expected_evidence_coverage": coverage_status,
             "matched_evidence_role": matched_role,
+            "read_matches_expected_reference": read_matches_expected_reference,
             "expected_no_evidence": no_evidence_status,
             "read_attempted": read_attempted,
             "read_truncated": read_truncated,
@@ -755,8 +791,8 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
     failed_reads = [row for row in read_attempts if row["read_status"] != "ok"]
     complete_reads = [row for row in valid_reads if row["read_completeness"] == "complete"]
     truncated_reads = [row for row in valid_reads if row["read_completeness"] == "truncated"]
-    readable_expected_evidence = [row for row in evidence_rows
-                                  if row["expected_evidence_coverage"] == "covered"]
+    valid_reads_for_expected_evidence = [row for row in evidence_rows
+                                         if row["read_status"] == "ok"]
     complete = len(rows) == len(samples)
     status = ("FAIL" if failures or not complete else
               "PASS" if len(samples) == 15 else "PARTIAL")
@@ -814,8 +850,9 @@ def run(client: HTTPMCPClient, samples: list[dict], slice_bytes: bytes,
             "complete_count": len(complete_reads),
             "truncated_count": len(truncated_reads),
             "failed_count": len(failed_reads),
+            "expected_evidence_valid_read_count": len(valid_reads_for_expected_evidence),
             "expected_evidence_without_valid_read_count": (
-                len(expected_evidence_samples) - len(readable_expected_evidence)),
+                len(expected_evidence_samples) - len(valid_reads_for_expected_evidence)),
         },
         "limitations": [
             "embedding_dimensions is index metadata, not a vector-row completeness check.",
