@@ -121,7 +121,7 @@ def login_markup(fields):
             '<button type="submit" style="margin-top:0">使用 Google 登录'
             '<span aria-hidden="true">↗</span></button></form>'
             '<p class="field-help" style="margin:12px 0 22px">'
-            '使用 Google 基础身份登录。新用户使用 reader 权限档。'
+            '使用 Google 基础身份登录。可用工具由服务器为 Google 登录配置的权限档决定。'
             '仅请求基本身份和已验证邮箱，不读取 Gmail 或云端硬盘。</p>')
 
 
