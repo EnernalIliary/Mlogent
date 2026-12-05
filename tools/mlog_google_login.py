@@ -10,11 +10,13 @@ import html
 from http.cookies import SimpleCookie
 import json
 import os
+import re
 import secrets
 import threading
 import time
 from urllib.parse import parse_qs, urlencode
 import urllib.request
+import mlog_acl as ACL
 
 _LOCK = threading.Lock()
 _FLOWS = {}
@@ -101,7 +103,12 @@ def _identity(user):
             or user.get("email_verified") is not True
             or not isinstance(user.get("email"), str) or "@" not in user["email"]):
         raise ValueError("Missing provider identity")
-    return {"name": "google:" + str(subject), "profile": "reader"}
+    profile = os.environ.get("MLOG_GOOGLE_PROFILE", "reader")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", profile):
+        raise ValueError("Configured Google profile is invalid")
+    if not ACL.profile_exists(profile):
+        raise ValueError("Configured Google profile is unavailable")
+    return {"name": "google:" + str(subject), "profile": profile}
 
 
 def login_markup(fields):

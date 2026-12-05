@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from urllib.parse import urlencode
 from unittest.mock import patch
@@ -13,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import mlog_acl
 import mlog_github_login
+import mlog_google_login
 import mlog_oauth
 
 
@@ -79,6 +81,25 @@ class OAuthLifecycle(unittest.TestCase):
                                                         client["client_id"], "refresh_token"))
         self.assertEqual((repeated[0], json.loads(repeated[2])), (200, {}))
 
+    def test_refresh_token_only_revocation_revokes_access_and_refresh_family(self):
+        client = self.register()
+        pair = self.issue(client["client_id"])
+        data = mlog_oauth._load()
+        family_id = data["refresh"][pair["refresh_token"]]["family_id"]
+
+        response = mlog_oauth.route(
+            "POST", "/revoke", {}, {},
+            self.revoke_body(pair["refresh_token"], client["client_id"], "refresh_token"))
+
+        self.assertEqual((response[0], json.loads(response[2])), (200, {}))
+        self.assertIsNone(mlog_oauth.resolve(pair["access_token"]))
+        data = mlog_oauth._load()
+        self.assertTrue(data["families"][family_id]["revoked"])
+        self.assertFalse(any(entry.get("family_id") == family_id
+                             for entry in data["tokens"].values()))
+        self.assertFalse(any(entry.get("family_id") == family_id
+                             for entry in data["refresh"].values()))
+
     def test_unknown_expired_wrong_client_and_missing_client_are_non_disclosing(self):
         first, second = self.register("first"), self.register("second")
         pair = self.issue(first["client_id"])
@@ -87,6 +108,9 @@ class OAuthLifecycle(unittest.TestCase):
         wrong_client = mlog_oauth.route(
             "POST", "/revoke", {}, {}, self.revoke_body(pair["access_token"],
                                                         second["client_id"]))
+        self.assertEqual((wrong_client[0], json.loads(wrong_client[2])), (200, {}))
+        self.assertIsNotNone(mlog_oauth.resolve(pair["access_token"]))
+        self.assertIn(pair["refresh_token"], mlog_oauth._load()["refresh"])
         missing_client = mlog_oauth.route(
             "POST", "/revoke", {}, {},
             urlencode({"token": pair["access_token"]}).encode())
@@ -164,7 +188,11 @@ class OAuthLifecycle(unittest.TestCase):
         with mlog_oauth._store_lock():
             data = mlog_oauth._load_unlocked()
             data["codes"]["pending-code"] = {
-                "client_id": first["client_id"], "exp": mlog_oauth.time.time() + 60,
+                "client_id": first["client_id"],
+                "redirect_uri": first["redirect_uris"][0],
+                "code_challenge": "pkce-challenge",
+                "scope": "mcp", "profile": "reader", "user": "alice",
+                "exp": mlog_oauth.time.time() + 60,
             }
             mlog_oauth._write_unlocked(data)
         self.assertTrue(mlog_oauth.disable_client(first["client_id"]))
@@ -181,10 +209,24 @@ class OAuthLifecycle(unittest.TestCase):
             "code_challenge": "challenge",
         }
         self.assertEqual(mlog_oauth.route("GET", "/authorize", query, {}, b"")[0], 400)
+        code_exchange = mlog_oauth.route("POST", "/token", {}, {}, urlencode({
+            "grant_type": "authorization_code", "code": "pending-code",
+            "client_id": first["client_id"], "redirect_uri": first["redirect_uris"][0],
+            "code_verifier": "does-not-matter-after-disable",
+        }).encode())
+        self.assertEqual((code_exchange[0], json.loads(code_exchange[2])["error"]),
+                         (400, "invalid_grant"))
+        refresh_exchange = mlog_oauth.route("POST", "/token", {}, {}, urlencode({
+            "grant_type": "refresh_token", "client_id": first["client_id"],
+            "refresh_token": pair1["refresh_token"],
+        }).encode())
+        self.assertEqual((refresh_exchange[0], json.loads(refresh_exchange[2])["error"]),
+                         (400, "invalid_grant"))
 
     def test_two_process_refresh_race_revokes_the_entire_family(self):
         client = self.register()
         pair = self.issue(client["client_id"])
+        family_id = mlog_oauth._load()["refresh"][pair["refresh_token"]]["family_id"]
         child = (
             "from urllib.parse import urlencode; import mlog_oauth as o; "
             "b=urlencode({'grant_type':'refresh_token','client_id':"
@@ -210,6 +252,68 @@ class OAuthLifecycle(unittest.TestCase):
         self.assertTrue(all(process.returncode == 0 for process in processes),
                         msg="\n".join(stderr for _, stderr in results))
         self.assertIsNone(mlog_oauth.resolve(pair["access_token"]))
+        data = mlog_oauth._load()
+        self.assertTrue(data["families"][family_id]["revoked"])
+        self.assertFalse(any(entry.get("family_id") == family_id
+                             for entry in data["tokens"].values()))
+        self.assertFalse(any(entry.get("family_id") == family_id
+                             for entry in data["refresh"].values()))
+
+    def test_concurrent_refresh_and_refresh_token_revocation_revoke_entire_family(self):
+        client = self.register()
+        pair = self.issue(client["client_id"])
+        family_id = mlog_oauth._load()["refresh"][pair["refresh_token"]]["family_id"]
+        start_file = Path(self.temp.name) / "race-start"
+        child = textwrap.dedent("""\
+            import os
+            import pathlib
+            import time
+            from urllib.parse import urlencode
+            import mlog_oauth as oauth
+
+            start = pathlib.Path(os.environ['MLOG_TEST_START_FILE'])
+            while not start.exists():
+                time.sleep(0.002)
+            client = os.environ['MLOG_TEST_CLIENT_ID']
+            token = os.environ['MLOG_TEST_REFRESH_TOKEN']
+            action = os.environ['MLOG_TEST_ACTION']
+            if action == 'refresh':
+                body = urlencode({'grant_type': 'refresh_token', 'client_id': client,
+                                  'refresh_token': token}).encode()
+                path = '/token'
+            else:
+                body = urlencode({'token': token, 'token_type_hint': 'refresh_token',
+                                  'client_id': client}).encode()
+                path = '/revoke'
+            print(oauth.route('POST', path, {}, {}, body)[0])
+        """)
+        env = os.environ.copy()
+        env.update({
+            "MLOG_OAUTH_STORE": str(self.store),
+            "MLOG_OAUTH_PASSWORD": "test-only-enabler",
+            "MLOG_TEST_CLIENT_ID": client["client_id"],
+            "MLOG_TEST_REFRESH_TOKEN": pair["refresh_token"],
+            "MLOG_TEST_START_FILE": str(start_file),
+            "PYTHONPATH": str(ROOT / "tools") + os.pathsep + env.get("PYTHONPATH", ""),
+        })
+        processes = []
+        for action in ("refresh", "revoke"):
+            action_env = {**env, "MLOG_TEST_ACTION": action}
+            processes.append(subprocess.Popen(
+                [sys.executable, "-c", child], cwd=ROOT, env=action_env,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+        start_file.touch()
+        results = [process.communicate(timeout=20) for process in processes]
+        self.assertEqual(int(results[1][0].strip()), 200)
+        self.assertIn(int(results[0][0].strip()), (200, 400))
+        self.assertTrue(all(process.returncode == 0 for process in processes),
+                        msg="\n".join(stderr for _, stderr in results))
+        data = mlog_oauth._load()
+        self.assertTrue(data["families"][family_id]["revoked"])
+        self.assertFalse(any(entry.get("family_id") == family_id
+                             for entry in data["tokens"].values()))
+        self.assertFalse(any(entry.get("family_id") == family_id
+                             for entry in data["refresh"].values()))
 
     def test_github_profile_is_configurable_and_invalid_configuration_fails_closed(self):
         user = {"id": 123, "login": "test-user"}
@@ -223,6 +327,19 @@ class OAuthLifecycle(unittest.TestCase):
         with patch.dict(os.environ, {"MLOG_GITHUB_PROFILE": ""}):
             with self.assertRaises(ValueError):
                 mlog_github_login._identity(user)
+
+    def test_google_profile_is_configurable_and_invalid_configuration_fails_closed(self):
+        user = {"sub": "123", "email_verified": True, "email": "test@example.test"}
+        with patch.dict(os.environ, {"MLOG_GOOGLE_PROFILE": "c2_mlog_kb_only"}), \
+                patch.object(mlog_acl, "profile_exists", return_value=True):
+            self.assertEqual(mlog_google_login._identity(user)["profile"], "c2_mlog_kb_only")
+        with patch.dict(os.environ, {"MLOG_GOOGLE_PROFILE": "missing"}), \
+                patch.object(mlog_acl, "profile_exists", return_value=False):
+            with self.assertRaises(ValueError):
+                mlog_google_login._identity(user)
+        with patch.dict(os.environ, {"MLOG_GOOGLE_PROFILE": ""}):
+            with self.assertRaises(ValueError):
+                mlog_google_login._identity(user)
 
     def test_missing_profile_fails_closed_at_authorize_resolve_and_refresh(self):
         client = self.register()
