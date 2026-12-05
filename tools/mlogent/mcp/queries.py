@@ -192,6 +192,19 @@ def _git_identity(root: Path) -> tuple[str, bool]:
                                     encoding="utf-8", errors="replace").stdout.strip())
         return revision, dirty
     except (OSError, subprocess.CalledProcessError):
+        # Release ZIPs intentionally omit .git. The release builder writes
+        # this provenance only after checking a clean, full Git revision and
+        # binding the payload to its verified knowledge-corpus manifest.
+        try:
+            metadata = json.loads((root / "RELEASE-METADATA.json").read_text(encoding="utf-8"))
+            revision = metadata.get("source_revision")
+            if (metadata.get("schema") == "mlogent-release-metadata/v1"
+                    and isinstance(revision, str) and len(revision) == 40
+                    and all(ch in "0123456789abcdef" for ch in revision.lower())
+                    and metadata.get("source_worktree_dirty") is False):
+                return revision, False
+        except (OSError, ValueError, TypeError):
+            pass
         return "unknown", True
 
 

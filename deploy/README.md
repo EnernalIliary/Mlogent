@@ -31,6 +31,29 @@ will use; the unit logs one line per request unless `--quiet`.
 
 ## Versioned releases
 
+### Verify and extract the MCP ZIP
+
+MCP archives contain UTF-8 knowledge paths. Extract them with Python's ZIP
+implementation; do not use the system `unzip` command, which may decode those
+names as CP437 on older installations.
+
+```bash
+PYTHON=/opt/uv-python/cpython-3.12-linux-x86_64-gnu/bin/python3.12
+ARCHIVE=/tmp/mlog-agent-<version>-mcp.zip
+RELEASE=/opt/mlogent-releases/<release>
+
+"$PYTHON" -m zipfile -t "$ARCHIVE"
+mkdir -m 0755 "$RELEASE"
+"$PYTHON" -m zipfile -e "$ARCHIVE" "$RELEASE"
+"$PYTHON" "$RELEASE/tools/verify_knowledge_corpus.py" --root "$RELEASE"
+```
+
+The last command verifies all 130 frozen B2 source files against the packaged
+`KNOWLEDGE-CORPUS.sha256`, including the corpus SHA-256 and each file's
+SHA-256. Start or switch the service only after it passes. A failed
+verification leaves the running release untouched; remove the incomplete
+candidate directory and investigate the package before continuing.
+
 ### Empty-world MCP work
 
 `autoPause=true` remains the idle policy. Read-only queries and isolated
