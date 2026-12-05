@@ -572,7 +572,9 @@ class McpKnowledgeAccess(unittest.TestCase):
             chunk = chunks[0]
             self.assertIn("- anchor anchor block", chunk["text"])
             self.assertNotIn("- ? :", chunk["text"])
+            record_text, metadata_text = kb._data_summary_index_fields(chunk)
             hit = {**chunk, "path": "knowledge/" + chunk["path"],
+                   "text": record_text, "heading": metadata_text,
                    "content_hash": raw_hash, "record_content_match": True}
             with patch.object(kb, "DATA_DIR", data_dir):
                 with patch.object(queries, "_trusted_path", return_value=source):
@@ -616,8 +618,12 @@ class McpKnowledgeAccess(unittest.TestCase):
             self.assertEqual(len(ambiguous_chunks), 1)
             ambiguous_source = ambiguous
             ambiguous_path = "knowledge/00-data/ambiguous.json"
+            ambiguous_text, ambiguous_metadata = kb._data_summary_index_fields(
+                ambiguous_chunks[0])
             ambiguous_hit = {
                 **ambiguous_chunks[0], "path": ambiguous_path,
+                "text": ambiguous_text, "heading": ambiguous_metadata,
+                "record_content_match": True,
                 "content_hash": hashlib.sha256(ambiguous.read_bytes()).hexdigest(),
             }
             with patch.object(kb, "DATA_DIR", data_dir), \
@@ -731,6 +737,18 @@ class McpKnowledgeAccess(unittest.TestCase):
                 self.assertEqual(legacy_metadata_hit["unavailable_hits"], 1)
                 self.assertEqual(legacy_metadata_hit["hits"], [])
 
+                # A marker alone cannot bless an old merged-text index: the
+                # hit text must equal the source's record-only summary slice.
+                with closing(sqlite3.connect(db)) as conn:
+                    conn.execute("INSERT INTO index_meta VALUES (?,?)",
+                                 ("data_record_text_version", "record-content-v1"))
+                    conn.commit()
+                forged_marker_hit = queries.knowledge({
+                    "query": "buildstamp_unique", "response_mode": "compact"})
+                self.assertEqual(forged_marker_hit["status"], "no_evidence_ref")
+                self.assertEqual(forged_marker_hit["unavailable_hits"], 1)
+                self.assertEqual(forged_marker_hit["hits"], [])
+
     def test_data_index_builder_stores_record_text_separately_from_metadata(self):
         class FakeEmbedder:
             def embed(self, texts):
@@ -796,7 +814,10 @@ class McpKnowledgeAccess(unittest.TestCase):
             self.assertEqual(len(chunks), 1)
             chunk = chunks[0]
             self.assertIn("record without a stable selector", chunk["text"])
-            hit = {**chunk, "path": rel, "content_hash": raw_hash}
+            record_text, metadata_text = kb._data_summary_index_fields(chunk)
+            hit = {**chunk, "path": rel, "text": record_text,
+                   "heading": metadata_text, "content_hash": raw_hash,
+                   "record_content_match": True}
             self.assertIsNone(queries._data_summary_selector(hit, rel, source.read_bytes()))
             with patch.object(queries, "_knowledge_snapshot", return_value=snapshot), \
                     patch.object(queries, "_knowledge_legacy", return_value={

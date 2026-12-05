@@ -515,6 +515,8 @@ def _data_summary_selector(hit: dict, path: str, raw: bytes) -> str | None:
                     if kb._is_data_record_summary_line(line)]
     if len(record_lines) != 1:
         return None
+    if hit.get("text") != "\n".join(record_lines):
+        return None
     match = re.match(r"^-\s+([A-Za-z0-9_.-]{1,128})(?:\s|:)", record_lines[0])
     if not match:
         return None
