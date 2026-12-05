@@ -543,6 +543,58 @@ class McpKnowledgeAccess(unittest.TestCase):
         self.assertEqual(read["record"]["range"], 160)
         self.assertEqual(read["response_bytes"], len(json.dumps(read, ensure_ascii=False).encode("utf-8")))
 
+    def test_data_summary_search_reads_the_original_json_record(self):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-data-selector-") as directory:
+            source = Path(directory) / "blocks.json"
+            source.write_text(json.dumps({"records": [
+                {"id": "anchor", "name": "anchor block", "health": 100},
+                {"name": "wall", "health": 50},
+            ]}), encoding="utf-8")
+            rel = "knowledge/00-data/blocks.json"
+            summary = ("## 00-data/blocks.json (2 条)\n"
+                       "- anchor anchor block: health=100\n"
+                       "- wall wall: health=50\n")
+            snapshot = {
+                "scope": "knowledge", "corpus_sha256": "a" * 64,
+                "source_revision": "b" * 40, "source_worktree_dirty": False,
+                "knowledge_index_sha256": "c" * 64,
+                "index": {"state": "available"},
+            }
+            allowed = {rel: source}
+            hit = {"path": rel, "start": 2, "end": 2, "kind": "data",
+                   "heading": "00-data/blocks.json", "text": summary.splitlines()[1]}
+            with patch.object(kb, "_data_summaries", return_value=[("00-data/blocks.json", summary)]):
+                with patch.object(queries, "_trusted_path", return_value=source):
+                    item = queries._compact_hit(hit, scope="knowledge", snapshot=snapshot,
+                                                rank=1, allowed_paths=allowed)
+            self.assertEqual(item["selector"], "id=anchor")
+            self.assertIsNone(item.get("line_range"))
+            self.assertRegex(item["evidence_ref"], r"^ev1_")
+            with patch.object(queries, "_knowledge_snapshot",
+                              return_value={**snapshot, "_allowed_paths": allowed}):
+                with patch.object(queries, "_trusted_path", return_value=source):
+                    read = queries._read_reference({"action": "read",
+                                                     "evidence_ref": item["evidence_ref"]})
+            self.assertEqual(read["status"], "ok", read)
+            self.assertIsNone(read.get("line_range"))
+            self.assertEqual(read["selector"], "id=anchor")
+            self.assertEqual(read["record"]["health"], 100)
+
+            named_hit = {**hit, "start": 3, "end": 3, "text": summary.splitlines()[2]}
+            with patch.object(kb, "_data_summaries", return_value=[("00-data/blocks.json", summary)]):
+                with patch.object(queries, "_trusted_path", return_value=source):
+                    named_item = queries._compact_hit(named_hit, scope="knowledge", snapshot=snapshot,
+                                                      rank=1, allowed_paths=allowed)
+            self.assertEqual(named_item["selector"], "name=wall")
+            with patch.object(queries, "_knowledge_snapshot",
+                              return_value={**snapshot, "_allowed_paths": allowed}):
+                with patch.object(queries, "_trusted_path", return_value=source):
+                    named_read = queries._read_reference({"action": "read",
+                                                           "evidence_ref": named_item["evidence_ref"]})
+            self.assertEqual(named_read["status"], "ok", named_read)
+            self.assertEqual(named_read["selector"], "name=wall")
+            self.assertEqual(named_read["record"]["health"], 50)
+
     def test_structured_unknown_does_not_fall_through(self):
         with patch.object(kb_grep, "search", side_effect=AssertionError("must not retrieve")):
             result = queries.knowledge({"query": "duo range", "version": "v999.0",

@@ -550,8 +550,29 @@ def _build_unlocked(quiet: bool = False, output: Path | None = None) -> dict:
     if output.resolve() == DB_PATH.resolve():
         raise ValueError("building directly over the active KB is forbidden; use a staging path")
     building = output.with_name(output.name + ".building")
-    building.unlink(missing_ok=True)
+    for stale in (building, Path(str(building) + "-wal"), Path(str(building) + "-shm")):
+        stale.unlink(missing_ok=True)
     conn = sqlite3.connect(building)
+    try:
+        stats = _build_index(conn, output, quiet)
+        conn.close()
+        conn = None
+        os.replace(building, output)
+    except BaseException:
+        if conn is not None:
+            conn.close()
+        for partial in (building, Path(str(building) + "-wal"), Path(str(building) + "-shm")):
+            try:
+                partial.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise
+    if not quiet:
+        print(json.dumps(stats, ensure_ascii=False))
+    return stats
+
+
+def _build_index(conn: sqlite3.Connection, output: Path, quiet: bool = False) -> dict:
     conn.executescript(
         """CREATE TABLE chunks(
                id INTEGER PRIMARY KEY, path TEXT, start INTEGER, end INTEGER,
@@ -665,14 +686,10 @@ def _build_unlocked(quiet: bool = False, output: Path | None = None) -> dict:
     ])
     conn.commit()
     n = conn.execute("SELECT count(*) FROM chunks").fetchone()[0]
-    conn.close()
-    os.replace(building, output)
     stats = {"chunks": n, "files": len({r[0] for r in rows}),
              "data_tables": len(data_summaries), "output": str(output),
              "corpus_manifest_sha256": corpus_manifest, "source_revision": revision,
              "source_worktree_dirty": dirty}
-    if not quiet:
-        print(json.dumps(stats, ensure_ascii=False))
     return stats
 
 
