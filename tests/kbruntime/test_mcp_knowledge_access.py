@@ -545,15 +545,16 @@ class McpKnowledgeAccess(unittest.TestCase):
 
     def test_data_summary_search_reads_the_original_json_record(self):
         with tempfile.TemporaryDirectory(prefix="mlog-kb-data-selector-") as directory:
-            source = Path(directory) / "blocks.json"
+            knowledge = Path(directory) / "knowledge"
+            data_dir = knowledge / "00-data"
+            data_dir.mkdir(parents=True)
+            source = data_dir / "blocks.json"
             source.write_text(json.dumps({"records": [
                 {"id": "anchor", "name": "anchor block", "health": 100},
-                {"name": "wall", "health": 50},
-            ]}), encoding="utf-8")
+                {"notes": "record without a stable selector", "health": 50},
+            ]}, ensure_ascii=False), encoding="utf-8")
             rel = "knowledge/00-data/blocks.json"
-            summary = ("## 00-data/blocks.json (2 条)\n"
-                       "- anchor anchor block: health=100\n"
-                       "- wall wall: health=50\n")
+            raw_hash = hashlib.sha256(source.read_bytes()).hexdigest()
             snapshot = {
                 "scope": "knowledge", "corpus_sha256": "a" * 64,
                 "source_revision": "b" * 40, "source_worktree_dirty": False,
@@ -561,39 +562,73 @@ class McpKnowledgeAccess(unittest.TestCase):
                 "index": {"state": "available"},
             }
             allowed = {rel: source}
-            hit = {"path": rel, "start": 2, "end": 2, "kind": "data",
-                   "heading": "00-data/blocks.json", "text": summary.splitlines()[1]}
-            with patch.object(kb, "_data_summaries", return_value=[("00-data/blocks.json", summary)]):
+            # Exercise the same source-summary and chunking functions used by
+            # kb.build(); start/end come from the generated chunk unchanged.
+            with patch.object(kb, "DATA_DIR", data_dir):
+                summaries = kb._data_summaries()
+                self.assertEqual(len(summaries), 1)
+                self.assertEqual(summaries[0][0], "00-data/blocks.json")
+                chunks = kb._section_chunks(summaries[0][1], summaries[0][0], "data")
+            self.assertEqual(len(chunks), 1)
+            chunk = chunks[0]
+            self.assertIn("- anchor anchor block", chunk["text"])
+            self.assertIn("- ? :", chunk["text"])
+            hit = {**chunk, "path": "knowledge/" + chunk["path"],
+                   "content_hash": raw_hash}
+            with patch.object(kb, "DATA_DIR", data_dir):
                 with patch.object(queries, "_trusted_path", return_value=source):
                     item = queries._compact_hit(hit, scope="knowledge", snapshot=snapshot,
                                                 rank=1, allowed_paths=allowed)
             self.assertEqual(item["selector"], "id=anchor")
             self.assertIsNone(item.get("line_range"))
             self.assertRegex(item["evidence_ref"], r"^ev1_")
-            with patch.object(queries, "_knowledge_snapshot",
-                              return_value={**snapshot, "_allowed_paths": allowed}):
-                with patch.object(queries, "_trusted_path", return_value=source):
-                    read = queries._read_reference({"action": "read",
-                                                     "evidence_ref": item["evidence_ref"]})
+            with patch.object(kb, "DATA_DIR", data_dir), \
+                    patch.object(queries, "_knowledge_snapshot",
+                                 return_value={**snapshot, "_allowed_paths": allowed}), \
+                    patch.object(queries, "_trusted_path", return_value=source):
+                read = queries._read_reference({"action": "read",
+                                                "evidence_ref": item["evidence_ref"]})
             self.assertEqual(read["status"], "ok", read)
             self.assertIsNone(read.get("line_range"))
             self.assertEqual(read["selector"], "id=anchor")
-            self.assertEqual(read["record"]["health"], 100)
+            self.assertEqual(read["record"], {"id": "anchor", "name": "anchor block",
+                                              "health": 100})
+            self.assertEqual(item["path"], read["path"])
+            self.assertEqual(item["content_sha256"], read["content_sha256"])
+            self.assertEqual(item["evidence_ref"], read["evidence_ref"])
+            record_hash = hashlib.sha256(json.dumps(
+                read["record"], ensure_ascii=False, separators=(",", ":")
+            ).encode("utf-8")).hexdigest()
+            self.assertEqual(read["record_sha256"], record_hash)
 
-            named_hit = {**hit, "start": 3, "end": 3, "text": summary.splitlines()[2]}
-            with patch.object(kb, "_data_summaries", return_value=[("00-data/blocks.json", summary)]):
-                with patch.object(queries, "_trusted_path", return_value=source):
-                    named_item = queries._compact_hit(named_hit, scope="knowledge", snapshot=snapshot,
-                                                      rank=1, allowed_paths=allowed)
-            self.assertEqual(named_item["selector"], "name=wall")
-            with patch.object(queries, "_knowledge_snapshot",
-                              return_value={**snapshot, "_allowed_paths": allowed}):
-                with patch.object(queries, "_trusted_path", return_value=source):
-                    named_read = queries._read_reference({"action": "read",
-                                                           "evidence_ref": named_item["evidence_ref"]})
-            self.assertEqual(named_read["status"], "ok", named_read)
-            self.assertEqual(named_read["selector"], "name=wall")
-            self.assertEqual(named_read["record"]["health"], 50)
+            # Two valid records share the same generated chunk. The chunk
+            # cannot prove which one was the intended evidence, so it must
+            # not receive a reference even if both records are individually
+            # addressable by ID.
+            ambiguous = data_dir / "ambiguous.json"
+            ambiguous.write_text(json.dumps({"records": [
+                {"id": "dup", "name": "first", "health": 100},
+                {"id": "dup", "name": "second", "health": 50},
+            ]}, ensure_ascii=False), encoding="utf-8")
+            with patch.object(kb, "DATA_DIR", data_dir):
+                ambiguous_summary = next(text for name, text in kb._data_summaries()
+                                         if name == "00-data/ambiguous.json")
+                ambiguous_chunks = kb._section_chunks(
+                    ambiguous_summary, "00-data/ambiguous.json", "data")
+            self.assertEqual(len(ambiguous_chunks), 1)
+            ambiguous_source = ambiguous
+            ambiguous_path = "knowledge/00-data/ambiguous.json"
+            ambiguous_hit = {
+                **ambiguous_chunks[0], "path": ambiguous_path,
+                "content_hash": hashlib.sha256(ambiguous.read_bytes()).hexdigest(),
+            }
+            with patch.object(kb, "DATA_DIR", data_dir), \
+                    patch.object(queries, "_trusted_path", return_value=ambiguous_source):
+                ambiguous_item = queries._compact_hit(
+                    ambiguous_hit, scope="knowledge", snapshot=snapshot,
+                    rank=1, allowed_paths={ambiguous_path: ambiguous_source})
+            self.assertIsNone(ambiguous_item.get("evidence_ref"))
+            self.assertIsNone(ambiguous_item.get("selector"))
 
     def test_structured_unknown_does_not_fall_through(self):
         with patch.object(kb_grep, "search", side_effect=AssertionError("must not retrieve")):
