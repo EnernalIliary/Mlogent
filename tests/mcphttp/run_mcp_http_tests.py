@@ -1172,6 +1172,50 @@ class ProfilePolicy(unittest.TestCase):
         names = {tool["name"] for tool in reply["result"]["tools"]}
         self.assertEqual(names, {"mlog_check", "world_status"})
 
+    def test_mlog_kb_only_profile_lists_one_tool_and_denies_direct_calls(self):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-only-acl-") as temp:
+            users_file = Path(temp) / "users.json"
+            users_file.write_text(json.dumps({
+                "static_profile": "reader",
+                "profiles": {
+                    "c2_mlog_kb_only": {
+                        "label": "C2 mlog_kb only", "rpm": 30,
+                        "repo_code": False, "tools": ["mlog_kb"],
+                    },
+                },
+            }), encoding="utf-8")
+            with patch.object(mlog_acl, "USERS_FILE", str(users_file)):
+                _, reply = mlog_mcp_http_profiles.dispatch(
+                    {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                    profile="c2_mlog_kb_only")
+                tools = reply["result"]["tools"]
+                self.assertEqual([tool["name"] for tool in tools], ["mlog_kb"])
+                self.assertNotIn("code", tools[0]["inputSchema"]["properties"]["kind"].get("enum", []))
+
+                world = mlog_mcp_http_profiles.W
+                world_guard = (patch.object(world, "handle",
+                                            side_effect=AssertionError("world handler was called"))
+                               if world is not None else
+                               patch.object(mlog_mcp_http_profiles, "W", None))
+                with patch.object(mlog_mcp_http_profiles.M, "handle",
+                                  side_effect=AssertionError("MCP handler was called")), world_guard:
+                    for index, name in enumerate(("mlog_doctor", "mlog_gen", "mlog_inject",
+                                                  "mlog_sim", "mlog_signature_submit",
+                                                  "world_status"), start=2):
+                        with self.subTest(tool=name):
+                            _, denied = mlog_mcp_http_profiles.dispatch({
+                                "jsonrpc": "2.0", "id": index, "method": "tools/call",
+                                "params": {"name": name, "arguments": {}},
+                            }, profile="c2_mlog_kb_only", principal="acl-test")
+                            self.assertTrue(denied["result"]["isError"])
+                    _, denied_code_search = mlog_mcp_http_profiles.dispatch({
+                        "jsonrpc": "2.0", "id": 9, "method": "tools/call",
+                        "params": {"name": "mlog_kb", "arguments": {
+                            "query": "ignored", "kind": "code",
+                        }},
+                    }, profile="c2_mlog_kb_only", principal="acl-test")
+                    self.assertEqual(denied_code_search["error"]["code"], -32602)
+
     def test_resource_policy_bounds_heavy_simulation(self):
         self.assertIsNone(mlog_resource_policy.refusal("mlog_sim", {"ticks": 1800}))
         self.assertIn("ticks", mlog_resource_policy.refusal("mlog_sim", {"ticks": 1801}))
