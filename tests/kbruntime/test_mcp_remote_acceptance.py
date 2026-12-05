@@ -367,12 +367,17 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
         self.assertEqual(ref, "ref-structured")
         self.assertEqual(item["selector"], "id=duo")
 
-    def test_sparse_mode_requires_explicit_degradation_reason(self):
-        result = {"mode": "sparse", "degraded": True,
+    def test_sparse_mode_degradation_matches_selection_source(self):
+        result = {"mode": "sparse", "mode_source": "auto", "degraded": True,
                   "degradation_reason": "embedding_runtime_unavailable"}
         self.assertIsNone(remote.mode_issue(result, "sparse"))
         result["degradation_reason"] = None
         self.assertIn("embedding_runtime_unavailable", remote.mode_issue(result, None))
+        explicit = {"mode": "sparse", "mode_source": "explicit", "degraded": False}
+        self.assertIsNone(remote.mode_issue(explicit, "sparse"))
+        explicit["degraded"] = True
+        explicit["degradation_reason"] = "embedding_runtime_unavailable"
+        self.assertIn("falsely reported", remote.mode_issue(explicit, "sparse"))
 
     def test_sparse_is_required_when_expected_mode_is_omitted(self):
         for mode in ("keyword", "hybrid"):
