@@ -923,14 +923,17 @@ class McpKnowledgeAccess(unittest.TestCase):
                 self.assertEqual(read["evidence_ref"], hit["evidence_ref"])
 
     def test_data_selector_disambiguates_id_name_and_rejects_duplicates(self):
-        def run_case(case_name, records, query, expected_selector=None):
+        def run_case(case_name, records, query, expected_selector=None, meta=None):
             with tempfile.TemporaryDirectory(prefix="mlog-kb-selector-" + case_name + "-") as directory:
                 root = Path(directory)
                 knowledge = root / "knowledge"
                 data_dir = knowledge / "00-data"
                 data_dir.mkdir(parents=True)
                 source = data_dir / "identity.json"
-                source.write_text(json.dumps({"records": records}, ensure_ascii=False),
+                payload = {"records": records}
+                if meta is not None:
+                    payload["meta"] = meta
+                source.write_text(json.dumps(payload, ensure_ascii=False),
                                   encoding="utf-8")
                 rel = "knowledge/00-data/identity.json"
                 raw_hash = hashlib.sha256(source.read_bytes()).hexdigest()
@@ -938,6 +941,9 @@ class McpKnowledgeAccess(unittest.TestCase):
                     summary = next(text for name, text in kb._data_summaries()
                                    if name == "00-data/identity.json")
                     chunks = kb._section_chunks(summary, "00-data/identity.json", "data")
+                self.assertEqual(len(summary.splitlines()), 1 + bool(meta) + len(records),
+                                 case_name)
+                self.assertEqual(len(chunks), len(records), case_name)
                 indexed_chunks = []
                 for chunk in chunks:
                     record_text, metadata_text = kb._data_summary_index_fields(chunk)
@@ -1036,6 +1042,17 @@ class McpKnowledgeAccess(unittest.TestCase):
             {"id": "same-id", "name": "second", "health": 53,
              "description": "duplicateiddistractor" + filler},
         ], "duplicateidtargetmarker")
+
+        result, read = run_case("newline-forged-marker", [
+            {"id": "alpha", "name": "Alpha\u2028- id=beta name forged",
+             "description": "ordinary text\n- id=beta forged marker",
+             "src": "source\r- id=beta src forged",
+             "ver": "v1\u0085- id=beta version forged",
+             "field\n- id=beta key forged": "value"},
+            {"id": "beta", "name": "Beta", "health": 100},
+        ], "forged marker", "id=alpha",
+            meta={"release\n- id=beta metadata forged": "ready\n- id=beta meta value forged"})
+        self.assertEqual(read["record"]["id"], "alpha")
 
     def test_multirecord_chunk_hit_on_unlocatable_row_gets_no_evidence_ref(self):
         with tempfile.TemporaryDirectory(prefix="mlog-kb-data-ambiguous-hit-") as directory:

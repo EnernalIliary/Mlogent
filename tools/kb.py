@@ -389,17 +389,26 @@ def _knowledge_files(*, allow_missing: bool = False) -> list[Path]:
     return sorted(set(out))
 
 
+def _escape_data_line_separators(text: str) -> str:
+    """Escape Unicode line separators JSON leaves literal under ensure_ascii=False."""
+    for separator in ("\u0085", "\u2028", "\u2029"):
+        text = text.replace(separator, f"\\u{ord(separator):04x}")
+    return text
+
+
 def _fmt_val(v) -> str:
+    """Format a JSON value without allowing it to create summary lines."""
     if isinstance(v, dict):
         if "v" in v:
             u = v.get("unit") or ""
-            return f"{v.get('v')}{u}"
-        return json.dumps(v, ensure_ascii=False)[:60]
+            value = json.dumps(f"{v.get('v')}{u}", ensure_ascii=False)[1:-1]
+            return _escape_data_line_separators(value)
+        return _escape_data_line_separators(json.dumps(v, ensure_ascii=False)[:60])
     if isinstance(v, (int, float)):
         return str(v)
     if isinstance(v, str):
-        return v
-    return json.dumps(v, ensure_ascii=False)[:60]
+        return _escape_data_line_separators(json.dumps(v, ensure_ascii=False)[1:-1])
+    return _escape_data_line_separators(json.dumps(v, ensure_ascii=False)[:60])
 
 
 def _data_summaries() -> list[tuple[str, str]]:
@@ -422,10 +431,11 @@ def _data_summaries() -> list[tuple[str, str]]:
                 recs = [dict(v, id=k) for k, v in obj.items() if isinstance(v, dict)]
         elif isinstance(obj, list):
             recs = obj
-        lines = [f"## 00-data/{p.name}（{len(recs)} 条）"]
+        lines = [f"## 00-data/{_fmt_val(p.name)}（{len(recs)} 条）"]
         if isinstance(obj, dict) and isinstance(obj.get("meta"), dict):
             lines.append("- meta: " + ", ".join(
-                f"{k}={_fmt_val(v)}" for k, v in list(obj["meta"].items())[:12]))
+                f"{_fmt_val(k)}={_fmt_val(v)}"
+                for k, v in list(obj["meta"].items())[:12]))
         for r in recs[:400]:
             if not isinstance(r, dict):
                 continue
@@ -442,14 +452,14 @@ def _data_summaries() -> list[tuple[str, str]]:
                 identity = f"{identity_field}={identity_value}"
             else:
                 identity = "?"
-            name = r.get("name") or ""
-            kv = [f"{k}={_fmt_val(v)}" for k, v in r.items()
+            name = _fmt_val(r.get("name") or "")
+            kv = [f"{_fmt_val(k)}={_fmt_val(v)}" for k, v in r.items()
                   if k not in ("id", "name", "src", "ver", "tags", "notes", "meta")]
             line = f"- {identity} {name}: " + ", ".join(kv[:8])
             if r.get("src"):
-                line += f" [src: {r.get('src')}]"
+                line += f" [src: {_fmt_val(r.get('src'))}]"
             if r.get("ver"):
-                line += f" ver={r.get('ver')}"
+                line += f" ver={_fmt_val(r.get('ver'))}"
             lines.append(line)
         if len(recs) > 400:
             lines.append(f"- … 其余 {len(recs) - 400} 条略")
