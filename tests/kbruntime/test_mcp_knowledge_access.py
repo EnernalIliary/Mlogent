@@ -573,7 +573,7 @@ class McpKnowledgeAccess(unittest.TestCase):
             self.assertIn("- anchor anchor block", chunk["text"])
             self.assertNotIn("- ? :", chunk["text"])
             hit = {**chunk, "path": "knowledge/" + chunk["path"],
-                   "content_hash": raw_hash}
+                   "content_hash": raw_hash, "record_content_match": True}
             with patch.object(kb, "DATA_DIR", data_dir):
                 with patch.object(queries, "_trusted_path", return_value=source):
                     item = queries._compact_hit(hit, scope="knowledge", snapshot=snapshot,
@@ -627,6 +627,148 @@ class McpKnowledgeAccess(unittest.TestCase):
                     rank=1, allowed_paths={ambiguous_path: ambiguous_source})
             self.assertIsNone(ambiguous_item.get("evidence_ref"))
             self.assertIsNone(ambiguous_item.get("selector"))
+
+    def test_data_metadata_and_filename_hits_do_not_authorize_record_evidence(self):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-data-field-scope-") as directory:
+            root = Path(directory)
+            knowledge = root / "knowledge"
+            data_dir = knowledge / "00-data"
+            data_dir.mkdir(parents=True)
+            source = data_dir / "blocks.json"
+            source.write_text(json.dumps({
+                "meta": {"buildstamp_unique": "release_2026"},
+                "records": [{"id": "anchor", "name": "anchor block", "health": 100}],
+            }, ensure_ascii=False), encoding="utf-8")
+            rel = "knowledge/00-data/blocks.json"
+            raw_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+            with patch.object(kb, "DATA_DIR", data_dir):
+                summary = next(text for name, text in kb._data_summaries()
+                               if name == "00-data/blocks.json")
+                chunks = kb._section_chunks(summary, "00-data/blocks.json", "data")
+                self.assertEqual(len(chunks), 1)
+                chunk = chunks[0]
+                record_text, metadata_text = kb._data_summary_index_fields(chunk)
+            self.assertIn("anchor", record_text)
+            self.assertNotIn("buildstamp_unique", record_text)
+            self.assertIn("buildstamp_unique", metadata_text)
+            self.assertIn("blocks.json", metadata_text)
+
+            db = root / "kb.sqlite3"
+            with closing(sqlite3.connect(db)) as conn:
+                conn.execute("""CREATE TABLE chunks (
+                    id INTEGER PRIMARY KEY, path TEXT, start INTEGER, end INTEGER,
+                    kind TEXT, heading TEXT, text TEXT, vec BLOB, meta_json TEXT,
+                    content_hash TEXT
+                )""")
+                conn.execute("""CREATE VIRTUAL TABLE fts USING fts5(
+                    text, heading, path, content='chunks', content_rowid='id',
+                    tokenize='trigram')""")
+                conn.execute("CREATE TABLE index_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+                conn.execute("""INSERT INTO chunks VALUES
+                    (1, ?, ?, ?, 'data', ?, ?, ?, '{}', ?)""",
+                    (rel, chunk["start"], chunk["end"], metadata_text, record_text,
+                     b"", raw_hash))
+                conn.execute("INSERT INTO fts(rowid,text,heading,path) VALUES (1,?,?,?)",
+                             (record_text, metadata_text, rel))
+                conn.execute("INSERT INTO index_meta VALUES (?,?)",
+                             ("data_record_text_version", "record-content-v1"))
+                conn.commit()
+
+            allowed = {rel: source}
+            snapshot = {
+                "scope": "knowledge", "corpus_sha256": "a" * 64,
+                "source_revision": "b" * 40, "source_worktree_dirty": False,
+                "knowledge_index_sha256": "c" * 64,
+                "index": {"state": "available"}, "_allowed_paths": allowed,
+            }
+            with ExitStack() as stack:
+                stack.enter_context(patch.dict(os.environ, {"KB_MODE": "sparse"}))
+                stack.enter_context(patch.object(kb, "DB_PATH", db))
+                stack.enter_context(patch.object(kb, "ROOT", root))
+                stack.enter_context(patch.object(kb, "DATA_DIR", data_dir))
+                stack.enter_context(patch.object(kb, "_corpus_metadata", return_value={}))
+                stack.enter_context(patch.object(queries, "_structured_lookup", return_value=None))
+                stack.enter_context(patch.object(queries, "_knowledge_snapshot",
+                                                 side_effect=lambda: dict(snapshot)))
+                stack.enter_context(patch.object(queries, "_trusted_path", return_value=source))
+
+                # The row is returned by real trigram FTS because the metadata
+                # lives in heading; it must not cite its unrelated JSON record.
+                metadata_hit = queries.knowledge({
+                    "query": "buildstamp_unique", "response_mode": "compact"})
+                self.assertEqual(metadata_hit["status"], "no_evidence_ref")
+                self.assertEqual(metadata_hit["unavailable_hits"], 1)
+                self.assertEqual(metadata_hit["hits"], [])
+
+                # The file name is also indexed in path/heading, never as a
+                # proxy for a record-content match.
+                filename_hit = queries.knowledge({
+                    "query": "blocks.json", "response_mode": "compact"})
+                self.assertEqual(filename_hit["status"], "no_evidence_ref")
+                self.assertEqual(filename_hit["unavailable_hits"], 1)
+                self.assertEqual(filename_hit["hits"], [])
+
+                # A real FTS match in the record-only text column can still
+                # identify and read the single source record.
+                record_hit = queries.knowledge({
+                    "query": "anchor", "response_mode": "compact"})
+                self.assertEqual(record_hit["status"], "ok")
+                self.assertEqual(record_hit["hits"][0]["selector"], "id=anchor")
+                self.assertRegex(record_hit["hits"][0]["evidence_ref"], r"^ev1_")
+
+                # An older index without the separator marker is untrusted for
+                # structured evidence, even if its merged text still matches.
+                with closing(sqlite3.connect(db)) as conn:
+                    conn.execute("UPDATE chunks SET heading=?, text=? WHERE id=1",
+                                 (chunk["heading"], chunk["text"]))
+                    conn.execute("DELETE FROM index_meta WHERE key=?",
+                                 ("data_record_text_version",))
+                    conn.execute("INSERT INTO fts(fts) VALUES ('rebuild')")
+                    conn.commit()
+                legacy_metadata_hit = queries.knowledge({
+                    "query": "buildstamp_unique", "response_mode": "compact"})
+                self.assertEqual(legacy_metadata_hit["status"], "no_evidence_ref")
+                self.assertEqual(legacy_metadata_hit["unavailable_hits"], 1)
+                self.assertEqual(legacy_metadata_hit["hits"], [])
+
+    def test_data_index_builder_stores_record_text_separately_from_metadata(self):
+        class FakeEmbedder:
+            def embed(self, texts):
+                return [[1.0, 0.0] for _text in texts]
+
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-data-build-fields-") as directory:
+            root = Path(directory)
+            knowledge = root / "knowledge"
+            data_dir = knowledge / "00-data"
+            data_dir.mkdir(parents=True)
+            (knowledge / "index.json").write_text(
+                json.dumps({"domains": [], "data": []}), encoding="utf-8")
+            (data_dir / "blocks.json").write_text(json.dumps({
+                "meta": {"buildstamp_unique": "release_2026"},
+                "records": [{"id": "anchor", "name": "anchor block", "health": 100}],
+            }, ensure_ascii=False), encoding="utf-8")
+            db = root / "kb.sqlite3"
+            with ExitStack() as stack:
+                stack.enter_context(patch.object(kb, "ROOT", root))
+                stack.enter_context(patch.object(kb, "KNOWLEDGE_DIR", knowledge))
+                stack.enter_context(patch.object(kb, "DATA_DIR", data_dir))
+                stack.enter_context(patch.object(kb, "_corpus", return_value=[]))
+                stack.enter_context(patch.object(kb, "_corpus_metadata", return_value={}))
+                stack.enter_context(patch.object(kb, "_embedder", return_value=FakeEmbedder()))
+                with closing(sqlite3.connect(db)) as conn:
+                    kb._build_index(conn, db, quiet=True)
+
+            with closing(sqlite3.connect(db)) as conn:
+                row = conn.execute(
+                    "SELECT text,heading FROM chunks WHERE kind='data'").fetchone()
+                metadata = dict(conn.execute("SELECT key,value FROM index_meta"))
+                self.assertEqual(conn.execute("SELECT count(*) FROM chunks").fetchone()[0], 1)
+                self.assertIn("anchor", row[0])
+                self.assertNotIn("buildstamp_unique", row[0])
+                self.assertIn("buildstamp_unique", row[1])
+                self.assertIn("blocks.json", row[1])
+                self.assertEqual(metadata.get("data_record_text_version"),
+                                 "record-content-v1")
 
     def test_multirecord_chunk_hit_on_unlocatable_row_gets_no_evidence_ref(self):
         with tempfile.TemporaryDirectory(prefix="mlog-kb-data-ambiguous-hit-") as directory:

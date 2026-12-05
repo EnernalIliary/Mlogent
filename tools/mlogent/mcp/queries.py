@@ -512,8 +512,7 @@ def _data_summary_selector(hit: dict, path: str, raw: bytes) -> str | None:
     # point at one addressable row when another row in the same chunk could
     # have been the retrieval target. The "?" placeholder is still counted.
     record_lines = [line for line in chunk_lines
-                    if line.startswith("- ")
-                    and not line.startswith(("- meta:", "- …"))]
+                    if kb._is_data_record_summary_line(line)]
     if len(record_lines) != 1:
         return None
     match = re.match(r"^-\s+([A-Za-z0-9_.-]{1,128})(?:\s|:)", record_lines[0])
@@ -693,7 +692,12 @@ def _compact_hit(hit: dict, *, scope: str, snapshot: dict, rank: int,
         digest = None
     selector = None
     if scope == "knowledge" and hit.get("kind") == "data":
-        selector = _data_summary_selector(hit, path, raw) if raw is not None else None
+        # The indexer keeps file metadata in heading/path, apart from the
+        # record-only text column. A broad FTS hit on metadata must not be
+        # promoted into a citation for an unrelated JSON row.
+        selector = (_data_summary_selector(hit, path, raw)
+                    if raw is not None and hit.get("record_content_match") is True
+                    else None)
         start = end = None
         if selector is None:
             digest = None
