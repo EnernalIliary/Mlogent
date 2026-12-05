@@ -3,13 +3,18 @@ from __future__ import annotations
 
 import json
 import hashlib
+from contextlib import redirect_stderr, redirect_stdout
+import math
 import os
 from pathlib import Path
 import sqlite3
 import sys
+import struct
 import tempfile
+import types
 import unittest
 from contextlib import ExitStack, closing
+from io import StringIO
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -68,6 +73,217 @@ class McpKnowledgeAccess(unittest.TestCase):
             if expected == "dense":
                 self.assertIn("scores are rank-derived", result["note"])
             return result
+
+    def _chunk_search_fixture(self, directory, candidate_ids, *, k=6, dedupe=False,
+                              same_path=False, row_count=None, use_actual_sparse=False,
+                              query="candidate phrase"):
+        root = Path(directory)
+        db = root / "kb.sqlite3"
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute("""CREATE TABLE chunks (
+                id INTEGER PRIMARY KEY, path TEXT, start INTEGER, end INTEGER,
+                kind TEXT, heading TEXT, text TEXT, vec BLOB, meta_json TEXT,
+                content_hash TEXT
+            )""")
+            conn.execute("CREATE VIRTUAL TABLE fts USING fts5(text, heading, path, tokenize='trigram')")
+            corpus_size = max(row_count or 0, max(candidate_ids, default=0))
+            for chunk_id in range(1, corpus_size + 1):
+                path = ("knowledge/repeated.md" if same_path else
+                        f"knowledge/candidate-{chunk_id}.md")
+                text = f"candidate content {chunk_id}"
+                conn.execute("INSERT INTO chunks VALUES (?, ?, ?, ?, 'doc', '', ?, ?, '{}', ?)",
+                             (chunk_id, path, chunk_id, chunk_id,
+                              text, b"", "a" * 64))
+                conn.execute("INSERT INTO fts(rowid, text, heading, path) VALUES (?, ?, '', ?)",
+                             (chunk_id, text, path))
+            conn.commit()
+
+        sparse_hits = [(chunk_id, 1.0) for chunk_id in candidate_ids]
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(kb, "DB_PATH", db))
+            stack.enter_context(patch.object(kb, "ROOT", root))
+            stack.enter_context(patch.object(kb, "DEDUPE_FILE", dedupe))
+            stack.enter_context(patch.object(kb, "_corpus_metadata", return_value={}))
+            if not use_actual_sparse:
+                stack.enter_context(patch.object(kb, "_sparse", return_value=sparse_hits))
+            return kb._search_unlocked(query, k=k, candidates=6, mode="sparse")
+
+    def test_sparse_chunk_mode_returns_ordered_top_k_and_empty_results(self):
+        candidate_ids = [1, 2, 3, 4, 5, 6]
+        for k in (1, 3, 6):
+            with self.subTest(k=k), tempfile.TemporaryDirectory(prefix="mlog-kb-chunks-") as directory:
+                results = self._chunk_search_fixture(directory, candidate_ids, k=k)
+                self.assertEqual(len(results), min(k, len(candidate_ids)))
+                self.assertEqual([row["start"] for row in results], candidate_ids[:k])
+                scores = [row["score"] for row in results]
+                self.assertEqual(scores, sorted(scores, reverse=True))
+
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-no-chunks-") as directory:
+            self.assertEqual(self._chunk_search_fixture(
+                directory, [], k=6, row_count=3, use_actual_sparse=True,
+                query="no matching phrase"), [])
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-one-chunk-") as directory:
+            one = self._chunk_search_fixture(directory, [3], k=6)
+            self.assertEqual(len(one), 1)
+            self.assertEqual(one[0]["start"], 3)
+
+    def test_default_file_deduplication_remains_unchanged(self):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-dedup-default-") as directory:
+            results = self._chunk_search_fixture(
+                directory, [1, 2, 3], k=6, dedupe=True, same_path=True)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["path"], "knowledge/repeated.md")
+        self.assertEqual(results[0]["n_chunks"], 3)
+
+    def test_sparse_cli_and_mcp_return_the_same_chunk_hits(self):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-cli-mcp-") as directory:
+            root = Path(directory)
+            db = root / "kb.sqlite3"
+            with closing(sqlite3.connect(db)) as conn:
+                conn.execute("""CREATE TABLE chunks (
+                    id INTEGER PRIMARY KEY, path TEXT, start INTEGER, end INTEGER,
+                    kind TEXT, heading TEXT, text TEXT, vec BLOB, meta_json TEXT,
+                    content_hash TEXT
+                )""")
+                for chunk_id in (1, 2, 3):
+                    conn.execute("INSERT INTO chunks VALUES (?, ?, ?, ?, 'doc', '', ?, ?, '{}', ?)",
+                                 (chunk_id, f"knowledge/candidate-{chunk_id}.md",
+                                  chunk_id, chunk_id, f"candidate content {chunk_id}",
+                                  b"", "a" * 64))
+                conn.commit()
+
+            sparse_hits = [(chunk_id, 1.0) for chunk_id in (1, 2, 3)]
+            cli_hits = []
+            with ExitStack() as stack:
+                stack.enter_context(patch.dict(os.environ, {"KB_MODE": "sparse"}))
+                stack.enter_context(patch.object(kb, "MODE", "sparse"))
+                stack.enter_context(patch.object(kb, "DB_PATH", db))
+                stack.enter_context(patch.object(kb, "ROOT", root))
+                stack.enter_context(patch.object(kb, "DEDUPE_FILE", False))
+                stack.enter_context(patch.object(kb, "_corpus_metadata", return_value={}))
+                stack.enter_context(patch.object(kb, "_sparse", return_value=sparse_hits))
+                stack.enter_context(patch.object(queries, "_structured_lookup", return_value=None))
+                stack.enter_context(patch.object(
+                    kb, "_format", side_effect=lambda hits: (cli_hits.extend(hits) or "")))
+                with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                    self.assertEqual(kb.main(["search", "candidate phrase", "-k", "3"]), 0)
+                mcp_result = mlog_mcp.HANDLERS["mlog_kb"](
+                    {"query": "candidate phrase", "k": 3})
+
+        self.assertEqual(mcp_result["mode"], "sparse")
+        self.assertEqual(cli_hits, mcp_result["hits"])
+
+    def test_indexed_cli_and_mcp_share_chunk_hits_for_each_mode(self):
+        class FakeEmbedder:
+            def embed(self, _texts):
+                yield [1.0, 0.0]
+
+        class Vector:
+            def __init__(self, values):
+                self.values = list(values)
+
+            def __iter__(self):
+                return iter(self.values)
+
+            def __len__(self):
+                return len(self.values)
+
+            def __getitem__(self, index):
+                return self.values[index]
+
+            def __neg__(self):
+                return Vector([-value for value in self.values])
+
+            def __mul__(self, other):
+                if isinstance(other, Vector):
+                    return Vector([left * right for left, right in zip(self.values, other.values)])
+                return Vector([value * other for value in self.values])
+
+            def __add__(self, other):
+                return Vector([value + other for value in self.values])
+
+            def __truediv__(self, other):
+                return Vector([left / right for left, right in zip(self.values, other.values)])
+
+        class Matrix:
+            def __init__(self, rows):
+                self.rows = rows
+
+            def __matmul__(self, vector):
+                return Vector([sum(value * query for value, query in zip(row, vector.values))
+                               for row in self.rows])
+
+        class Flat:
+            def __init__(self, values):
+                self.values = values
+
+            def reshape(self, rows, columns):
+                if columns == -1:
+                    columns = len(self.values) // rows
+                return Matrix([self.values[start:start + columns]
+                               for start in range(0, len(self.values), columns)])
+
+        def norm(value, axis=None):
+            if axis == 1:
+                return Vector([math.sqrt(sum(component * component for component in row))
+                               for row in value.rows])
+            return math.sqrt(sum(component * component for component in value.values))
+
+        fake_numpy = types.ModuleType("numpy")
+        fake_numpy.float32 = "float32"
+        fake_numpy.asarray = lambda values, dtype=None: Vector(values)
+        fake_numpy.frombuffer = lambda value, dtype=None: Flat(
+            [item[0] for item in struct.iter_unpack("<f", value)])
+        fake_numpy.argsort = lambda values: sorted(range(len(values)), key=values.__getitem__)
+        fake_numpy.linalg = types.SimpleNamespace(norm=norm)
+
+        for mode in ("sparse", "dense", "hybrid"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory(
+                    prefix="mlog-kb-cli-mcp-mode-") as directory:
+                root = Path(directory)
+                db = root / "kb.sqlite3"
+                vectors = ((1.0, 0.0), (0.0, 1.0), (-1.0, 0.0))
+                with closing(sqlite3.connect(db)) as conn:
+                    conn.execute("""CREATE TABLE chunks (
+                        id INTEGER PRIMARY KEY, path TEXT, start INTEGER, end INTEGER,
+                        kind TEXT, heading TEXT, text TEXT, vec BLOB, meta_json TEXT,
+                        content_hash TEXT
+                    )""")
+                    conn.execute("CREATE VIRTUAL TABLE fts USING fts5(text, heading, path, tokenize='trigram')")
+                    for chunk_id in (1, 2, 3):
+                        vector = vectors[(chunk_id - 1) % len(vectors)]
+                        conn.execute("INSERT INTO chunks VALUES (?, ?, ?, ?, 'doc', '', ?, ?, '{}', ?)",
+                                     (chunk_id, f"knowledge/candidate-{chunk_id}.md",
+                                      chunk_id, chunk_id, f"candidate content {chunk_id}",
+                                      struct.pack("<2f", *vector), "a" * 64))
+                        conn.execute("INSERT INTO fts(rowid, text, heading, path) VALUES (?, ?, '', ?)",
+                                     (chunk_id, f"candidate content {chunk_id}",
+                                      f"knowledge/candidate-{chunk_id}.md"))
+                    conn.commit()
+
+                sparse_hits = [(chunk_id, 1.0) for chunk_id in (1, 2, 3)]
+                cli_hits = []
+                with ExitStack() as stack:
+                    stack.enter_context(patch.dict(os.environ, {"KB_MODE": mode}))
+                    stack.enter_context(patch.object(kb, "MODE", mode))
+                    stack.enter_context(patch.object(kb, "DB_PATH", db))
+                    stack.enter_context(patch.object(kb, "ROOT", root))
+                    stack.enter_context(patch.object(kb, "DEDUPE_FILE", False))
+                    stack.enter_context(patch.object(kb, "_corpus_metadata", return_value={}))
+                    stack.enter_context(patch.object(kb, "_embedder", return_value=FakeEmbedder()))
+                    stack.enter_context(patch.object(kb, "_sparse", return_value=sparse_hits))
+                    stack.enter_context(patch.dict(sys.modules, {"numpy": fake_numpy}))
+                    stack.enter_context(patch.object(queries, "_structured_lookup", return_value=None))
+                    stack.enter_context(patch("official_terms.lookup", return_value=[]))
+                    stack.enter_context(patch.object(
+                        kb, "_format", side_effect=lambda hits: (cli_hits.extend(hits) or "")))
+                    with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                        self.assertEqual(kb.main(["search", "candidate phrase", "-k", "3"]), 0)
+                    mcp_result = mlog_mcp.HANDLERS["mlog_kb"](
+                        {"query": "candidate phrase", "k": 3})
+
+                self.assertEqual(mcp_result["mode"], mode)
+                self.assertEqual(cli_hits, mcp_result["hits"])
 
     def test_explicit_retrieval_mode_overrides_auto_detection(self):
         for selected in ("sparse", "dense", "hybrid"):
