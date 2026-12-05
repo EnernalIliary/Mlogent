@@ -190,8 +190,25 @@ def _reranker():
 
 # ---------------------------------------------------------------- chunking
 def _section_chunks(text: str, path: str, kind: str) -> list[dict]:
-    """Split markdown by headings, code by top-level def/class blocks."""
+    """Split markdown, source blocks, or generated data summaries into chunks."""
     out: list[dict] = []
+    if kind == "data":
+        section_heading = ""
+        section_metadata: list[str] = []
+        for line_no, line in enumerate(text.splitlines(), 1):
+            if re.match(r"^#{1,4} ", line):
+                section_heading = line.lstrip("# ").strip()
+                section_metadata = []
+            elif line.startswith("- meta:"):
+                section_metadata.append(line[2:].strip())
+            elif _is_data_record_summary_line(line):
+                heading_parts = [section_heading, *section_metadata]
+                out.append({"path": path, "start": line_no, "end": line_no,
+                            "kind": kind,
+                            "heading": "\n".join(part for part in heading_parts if part),
+                            "text": line})
+        return out
+
     if kind == "code":
         lines = text.splitlines()
         starts = [i for i, l in enumerate(lines, 1)
@@ -717,7 +734,7 @@ def _build_index(conn: sqlite3.Connection, output: Path, quiet: bool = False) ->
         revision = "unknown"
         dirty = True
     conn.executemany("INSERT INTO index_meta(key,value) VALUES (?,?)", [
-        ("schema_version", "2"), ("chunker_version", "kb-chunker-v2"),
+        ("schema_version", "2"), ("chunker_version", "kb-chunker-v3"),
         ("embedding_model", EMB_MODEL), ("embedding_dimensions", str(len(vecs[0]))),
         ("corpus_manifest_sha256", corpus_manifest), ("source_revision", revision),
         ("source_worktree_dirty", "1" if dirty else "0"),
@@ -1011,8 +1028,8 @@ def _search_unlocked(query: str, k: int = 6, kind: str | None = None,
             out.append(item)
         return out
 
-    # B：k 数文档而不是 chunk —— 同一 .md 的连号块合并成一条，正文裁到 1200 字符。
-    per_file: dict[str, list[tuple[float, int]]] = {}
+    # 文档 chunk 按文件聚合；data 每行是单独记录，不能再按文件合并。
+    per_group: dict[tuple[str, int | None], list[tuple[float, int]]] = {}
     for cid in fused:
         row = by_id[cid]
         path = row[1]
@@ -1023,9 +1040,13 @@ def _search_unlocked(query: str, k: int = 6, kind: str | None = None,
                 evidence_id = None
             if evidence_id:
                 path += "#" + str(evidence_id)
-        per_file.setdefault(path, []).append((scores[cid], cid))
+        # Structured JSON rows are independent evidence objects. File-level
+        # deduplication would merge adjacent row hits and make the Search result
+        # impossible to map to one source record.
+        group_key = (path, cid if row[4] == "data" else None)
+        per_group.setdefault(group_key, []).append((scores[cid], cid))
     ranked = []
-    for path, lst in per_file.items():
+    for path, lst in per_group.items():
         lst.sort(key=lambda x: -x[0])
         ranked.append((lst[0][0], path, lst))
     ranked.sort(key=lambda x: -x[0])

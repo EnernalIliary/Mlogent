@@ -602,9 +602,8 @@ class McpKnowledgeAccess(unittest.TestCase):
             ).encode("utf-8")).hexdigest()
             self.assertEqual(read["record_sha256"], record_hash)
 
-            # Two valid records share the same generated chunk. The chunk
-            # cannot prove which one was the intended evidence, so it must
-            # not receive a reference even if one is individually addressable.
+            # The source rows get separate chunks, but duplicate IDs still
+            # cannot be used to identify a unique record.
             ambiguous = data_dir / "ambiguous.json"
             ambiguous.write_text(json.dumps({"records": [
                 {"id": "dup", "name": "first", "health": 100},
@@ -615,7 +614,10 @@ class McpKnowledgeAccess(unittest.TestCase):
                                          if name == "00-data/ambiguous.json")
                 ambiguous_chunks = kb._section_chunks(
                     ambiguous_summary, "00-data/ambiguous.json", "data")
-            self.assertEqual(len(ambiguous_chunks), 1)
+            self.assertEqual(len(ambiguous_chunks), 2)
+            self.assertTrue(all(
+                len(kb._data_summary_index_fields(chunk)[0].splitlines()) == 1
+                for chunk in ambiguous_chunks))
             ambiguous_source = ambiguous
             ambiguous_path = "knowledge/00-data/ambiguous.json"
             ambiguous_text, ambiguous_metadata = kb._data_summary_index_fields(
@@ -796,6 +798,130 @@ class McpKnowledgeAccess(unittest.TestCase):
                 self.assertEqual(metadata.get("data_record_text_version"),
                                  "record-content-v2")
 
+    def test_real_data_json_records_search_and_read_individually(self):
+        target_files = ("blocks.json", "bullets.json", "rules.json")
+        summaries = {rel: text for rel, text in kb._data_summaries()}
+        source_paths = {
+            f"knowledge/00-data/{name}": kb.DATA_DIR / name
+            for name in target_files
+        }
+        data_by_name = {
+            name: json.loads(source_paths[f"knowledge/00-data/{name}"].read_text(
+                encoding="utf-8-sig")) for name in target_files
+        }
+        global_id_counts = {}
+        for data in data_by_name.values():
+            for record in queries._selector_records(data):
+                value = record.get("id")
+                if value is not None:
+                    key = str(value)
+                    global_id_counts[key] = global_id_counts.get(key, 0) + 1
+        summary_pairs = [(f"00-data/{name}", summaries[f"00-data/{name}"])
+                         for name in target_files]
+        expected_total = 0
+        search_targets = {}
+        for name in target_files:
+            rel = f"knowledge/00-data/{name}"
+            source = source_paths[rel]
+            self.assertTrue(source.is_file(), rel)
+            data = data_by_name[name]
+            records = queries._selector_records(data)
+            summary_rel = f"00-data/{name}"
+            chunks = kb._section_chunks(summaries[summary_rel], summary_rel, "data")
+            expected_chunk_count = min(400, len(records))
+            self.assertEqual(len(chunks), expected_chunk_count, name)
+            self.assertTrue(all(chunk["start"] == chunk["end"] for chunk in chunks), name)
+            expected_total += expected_chunk_count
+
+            candidate_target = None
+            for chunk in chunks:
+                record_text, _metadata_text = kb._data_summary_index_fields(chunk)
+                self.assertEqual(record_text, chunk["text"], name)
+                self.assertEqual(len(record_text.splitlines()), 1, name)
+                token = record_text.split()[1]
+                field, value = token.split("=", 1)
+                matching = [row for row in records if str(row.get(field)) == value]
+                if (field == "id" and len(matching) == 1
+                        and global_id_counts.get(value) == 1 and len(value) >= 6
+                        and candidate_target is None):
+                    candidate_target = (f"{field}={value}", value, matching[0])
+            self.assertIsNotNone(candidate_target, f"no unique searchable ID in {name}")
+            selector, query, record = candidate_target
+            search_targets[rel] = (selector, query, record)
+
+        db_handle = tempfile.NamedTemporaryFile(
+            prefix="mlog-real-data-records-", suffix=".sqlite3", delete=False)
+        db = Path(db_handle.name)
+        db_handle.close()
+        db.unlink()
+        self.addCleanup(db.unlink, missing_ok=True)
+        allowed = source_paths
+
+        class FakeEmbedder:
+            def embed(self, texts):
+                return [[1.0, 0.0] for _text in texts]
+
+        class FakeArray:
+            def tobytes(self):
+                return struct.pack("<2f", 1.0, 0.0)
+
+        numpy_stub = types.ModuleType("numpy")
+        numpy_stub.asarray = lambda _values, dtype=None: FakeArray()
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(kb, "_corpus", return_value=[]))
+            stack.enter_context(patch.object(kb, "_data_summaries", return_value=summary_pairs))
+            stack.enter_context(patch.object(kb, "_corpus_metadata", return_value={}))
+            stack.enter_context(patch.object(kb, "_embedder", return_value=FakeEmbedder()))
+            stack.enter_context(patch.dict(sys.modules, {"numpy": numpy_stub}))
+            with closing(sqlite3.connect(db)) as conn:
+                kb._build_index(conn, db, quiet=True)
+        with closing(sqlite3.connect(db)) as conn:
+            self.assertEqual(conn.execute(
+                "SELECT count(*) FROM chunks WHERE kind='data'").fetchone()[0], expected_total)
+            metadata = dict(conn.execute("SELECT key,value FROM index_meta"))
+        self.assertEqual(metadata["data_record_text_version"], "record-content-v2")
+        self.assertEqual(metadata["chunker_version"], "kb-chunker-v3")
+
+        snapshot = {
+            "scope": "knowledge", "corpus_sha256": "a" * 64,
+            "source_revision": "b" * 40, "source_worktree_dirty": False,
+            "knowledge_index_sha256": "c" * 64,
+            "index": {"state": "available"}, "_allowed_paths": allowed,
+        }
+
+        def trusted_path(path_text, *, scope, allowed_paths=None):
+            self.assertEqual(scope, "knowledge")
+            return allowed_paths[path_text]
+
+        with ExitStack() as stack:
+            stack.enter_context(patch.dict(os.environ, {"KB_MODE": "sparse"}))
+            stack.enter_context(patch.object(kb, "DB_PATH", db))
+            stack.enter_context(patch.object(kb, "DEDUPE_FILE", True))
+            stack.enter_context(patch.object(kb, "_corpus_metadata", return_value={}))
+            stack.enter_context(patch.object(kb, "_data_summaries", return_value=summary_pairs))
+            stack.enter_context(patch.object(queries, "_structured_lookup", return_value=None))
+            stack.enter_context(patch.object(
+                queries, "_knowledge_snapshot", side_effect=lambda: dict(snapshot)))
+            stack.enter_context(patch.object(queries, "_trusted_path", side_effect=trusted_path))
+            for rel, (selector, query, expected_record) in search_targets.items():
+                result = queries.knowledge({
+                    "query": query, "k": 20, "response_mode": "compact"})
+                matching_hits = [hit for hit in result["hits"]
+                                 if hit.get("selector") == selector]
+                self.assertEqual(result["status"], "ok", (rel, result))
+                self.assertEqual(len(matching_hits), 1, (rel, result))
+                hit = matching_hits[0]
+                self.assertEqual(hit["path"], rel)
+                self.assertRegex(hit["evidence_ref"], r"^ev1_")
+                read = queries.knowledge({
+                    "action": "read", "evidence_ref": hit["evidence_ref"]})
+                self.assertEqual(read["status"], "ok", (rel, read))
+                self.assertEqual(read["selector"], selector)
+                self.assertEqual(read["record"], expected_record)
+                self.assertEqual(read["path"], hit["path"])
+                self.assertEqual(read["content_sha256"], hit["content_sha256"])
+                self.assertEqual(read["evidence_ref"], hit["evidence_ref"])
+
     def test_data_selector_disambiguates_id_name_and_rejects_duplicates(self):
         def run_case(case_name, records, query, expected_selector=None):
             with tempfile.TemporaryDirectory(prefix="mlog-kb-selector-" + case_name + "-") as directory:
@@ -878,11 +1004,7 @@ class McpKnowledgeAccess(unittest.TestCase):
                     self.assertEqual(read["status"], "ok", case_name)
                     return result, read
 
-        # Keep each generated record under the 1,400-character chunk limit,
-        # while forcing adjacent rows into separate chunks so the test proves
-        # Search -> Read identity rather than exercising only ambiguous-chunk
-        # rejection.
-        filler = " supporting detail " + "x" * 900
+        filler = " supporting detail"
         result, read = run_case("name-id-collision", [
             {"name": "42", "health": 100,
              "description": "nameonlytargetmarker" + filler},
@@ -938,9 +1060,11 @@ class McpKnowledgeAccess(unittest.TestCase):
                 summary = next(text for name, text in kb._data_summaries()
                                if name == "00-data/blocks.json")
                 chunks = kb._section_chunks(summary, "00-data/blocks.json", "data")
-            self.assertEqual(len(chunks), 1)
-            chunk = chunks[0]
+            self.assertEqual(len(chunks), 2)
+            chunk = next(chunk for chunk in chunks
+                         if "record without a stable selector" in chunk["text"])
             self.assertIn("record without a stable selector", chunk["text"])
+            self.assertEqual(chunk["start"], chunk["end"])
             record_text, metadata_text = kb._data_summary_index_fields(chunk)
             hit = {**chunk, "path": rel, "text": record_text,
                    "heading": metadata_text, "content_hash": raw_hash,

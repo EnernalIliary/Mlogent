@@ -182,10 +182,11 @@ class IndexBuildTests(unittest.TestCase):
         conn.execute("INSERT INTO fts(rowid,text,heading,path) VALUES(1,?,?,?)",
                      (text, "test", "knowledge/test.md"))
         conn.executemany("INSERT INTO index_meta(key,value) VALUES(?,?)", [
-                ("schema_version", "2"), ("chunker_version", "test"),
+                ("schema_version", "2"), ("chunker_version", "kb-chunker-v3"),
                 ("embedding_model", "test-model"), ("embedding_dimensions", "3"),
                 ("corpus_manifest_sha256", "b" * 64),
-                ("source_revision", "test-revision"), ("source_worktree_dirty", "0")])
+                ("source_revision", "test-revision"), ("source_worktree_dirty", "0"),
+                ("data_record_text_version", "record-content-v2")])
         conn.commit(); conn.close()
 
     def test_publish_keeps_rollback_copy_and_validates_active_target(self):

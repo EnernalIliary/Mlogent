@@ -66,9 +66,15 @@ def validate(path: Path, *, require_runtime_schema: bool = True) -> dict:
             meta = dict(cx.execute("select key,value from index_meta"))
             for key in ("schema_version", "chunker_version", "embedding_model",
                         "embedding_dimensions", "corpus_manifest_sha256", "source_revision",
-                        "source_worktree_dirty"):
+                        "source_worktree_dirty", "data_record_text_version"):
                 if not meta.get(key):
                     raise ValueError(f"index provenance is missing {key}")
+            if meta["chunker_version"] != "kb-chunker-v3":
+                raise ValueError("staged database chunker_version must be 'kb-chunker-v3'")
+            if meta["data_record_text_version"] != "record-content-v2":
+                raise ValueError(
+                    "staged database data_record_text_version must be 'record-content-v2'"
+                )
             if meta["source_worktree_dirty"] != "0":
                 raise ValueError("refusing to publish an index built from a dirty source worktree")
             try:

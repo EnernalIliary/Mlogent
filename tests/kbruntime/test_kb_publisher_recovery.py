@@ -20,6 +20,60 @@ import publish_db
 
 
 class PublisherRecoveryTests(unittest.TestCase):
+    def test_runtime_publish_requires_current_data_record_version(self):
+        def create_database(path: Path, marker: str | None,
+                            chunker_version: str = "kb-chunker-v3"):
+            with closing(sqlite3.connect(path)) as cx:
+                cx.executescript(
+                    "CREATE TABLE chunks("
+                    "id INTEGER PRIMARY KEY, path TEXT, start INTEGER, end INTEGER, "
+                    "kind TEXT, heading TEXT, text TEXT, vec BLOB, meta_json TEXT, "
+                    "content_hash TEXT);"
+                    "CREATE VIRTUAL TABLE fts USING fts5("
+                    "text, heading, path, content='chunks', content_rowid='id');"
+                    "CREATE TABLE index_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+                    "INSERT INTO chunks VALUES(1, 'knowledge/test.md', 1, 1, 'doc', 'test', "
+                    "'runtime validation content', zeroblob(8), '{}', '" + "a" * 64 + "');"
+                    "INSERT INTO fts(rowid,text,heading,path) SELECT id,text,heading,path FROM chunks;"
+                )
+                metadata = {
+                    "schema_version": "2",
+                    "chunker_version": chunker_version,
+                    "embedding_model": "test-embedding",
+                    "embedding_dimensions": "2",
+                    "corpus_manifest_sha256": "b" * 64,
+                    "source_revision": "c" * 40,
+                    "source_worktree_dirty": "0",
+                }
+                if marker is not None:
+                    metadata["data_record_text_version"] = marker
+                cx.executemany("INSERT INTO index_meta(key,value) VALUES (?,?)", metadata.items())
+                cx.commit()
+
+        with tempfile.TemporaryDirectory(prefix="mlogent-publish-data-version-") as directory:
+            root = Path(directory)
+            missing = root / "missing.sqlite3"
+            create_database(missing, None)
+            # The legacy validation path remains usable for existing active databases.
+            self.assertEqual(
+                publish_db.validate(missing, require_runtime_schema=False)["chunks"], 1)
+            with self.assertRaisesRegex(ValueError, "data_record_text_version"):
+                publish_db.validate(missing, require_runtime_schema=True)
+
+            old = root / "old.sqlite3"
+            create_database(old, "record-content-v1")
+            with self.assertRaisesRegex(ValueError, "must be 'record-content-v2'"):
+                publish_db.validate(old, require_runtime_schema=True)
+
+            old_chunker = root / "old-chunker.sqlite3"
+            create_database(old_chunker, "record-content-v2", "kb-chunker-v2")
+            with self.assertRaisesRegex(ValueError, "chunker_version must be 'kb-chunker-v3'"):
+                publish_db.validate(old_chunker, require_runtime_schema=True)
+
+            current = root / "current.sqlite3"
+            create_database(current, "record-content-v2")
+            self.assertEqual(publish_db.validate(current)["chunks"], 1)
+
     def test_fts_integrity_gate_rejects_missing_postings(self):
         with tempfile.TemporaryDirectory(prefix="mlogent-publish-fts-") as directory:
             path = Path(directory) / "kb.sqlite3"
