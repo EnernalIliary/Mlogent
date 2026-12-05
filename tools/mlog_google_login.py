@@ -59,8 +59,10 @@ def _prune():
 
 
 def _valid_fields(fields, oauth):
-    client = oauth._load()["clients"].get(fields.get("client_id"))
-    if not client or fields.get("redirect_uri") not in client["redirect_uris"]:
+    data = oauth._load()
+    client = data["clients"].get(fields.get("client_id"))
+    if (not client or not oauth._client_active(data, fields.get("client_id"))
+            or fields.get("redirect_uri") not in client["redirect_uris"]):
         return None
     if fields.get("code_challenge_method") != "S256" or not fields.get("code_challenge"):
         return None
