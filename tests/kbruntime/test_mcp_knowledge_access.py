@@ -543,7 +543,7 @@ class McpKnowledgeAccess(unittest.TestCase):
         self.assertEqual(read["record"]["range"], 160)
         self.assertEqual(read["response_bytes"], len(json.dumps(read, ensure_ascii=False).encode("utf-8")))
 
-    def test_data_summary_search_reads_the_original_json_record(self):
+    def test_single_record_data_summary_search_reads_the_original_json_record(self):
         with tempfile.TemporaryDirectory(prefix="mlog-kb-data-selector-") as directory:
             knowledge = Path(directory) / "knowledge"
             data_dir = knowledge / "00-data"
@@ -551,7 +551,6 @@ class McpKnowledgeAccess(unittest.TestCase):
             source = data_dir / "blocks.json"
             source.write_text(json.dumps({"records": [
                 {"id": "anchor", "name": "anchor block", "health": 100},
-                {"notes": "record without a stable selector", "health": 50},
             ]}, ensure_ascii=False), encoding="utf-8")
             rel = "knowledge/00-data/blocks.json"
             raw_hash = hashlib.sha256(source.read_bytes()).hexdigest()
@@ -572,7 +571,7 @@ class McpKnowledgeAccess(unittest.TestCase):
             self.assertEqual(len(chunks), 1)
             chunk = chunks[0]
             self.assertIn("- anchor anchor block", chunk["text"])
-            self.assertIn("- ? :", chunk["text"])
+            self.assertNotIn("- ? :", chunk["text"])
             hit = {**chunk, "path": "knowledge/" + chunk["path"],
                    "content_hash": raw_hash}
             with patch.object(kb, "DATA_DIR", data_dir):
@@ -603,8 +602,7 @@ class McpKnowledgeAccess(unittest.TestCase):
 
             # Two valid records share the same generated chunk. The chunk
             # cannot prove which one was the intended evidence, so it must
-            # not receive a reference even if both records are individually
-            # addressable by ID.
+            # not receive a reference even if one is individually addressable.
             ambiguous = data_dir / "ambiguous.json"
             ambiguous.write_text(json.dumps({"records": [
                 {"id": "dup", "name": "first", "health": 100},
@@ -629,6 +627,45 @@ class McpKnowledgeAccess(unittest.TestCase):
                     rank=1, allowed_paths={ambiguous_path: ambiguous_source})
             self.assertIsNone(ambiguous_item.get("evidence_ref"))
             self.assertIsNone(ambiguous_item.get("selector"))
+
+    def test_multirecord_chunk_hit_on_unlocatable_row_gets_no_evidence_ref(self):
+        with tempfile.TemporaryDirectory(prefix="mlog-kb-data-ambiguous-hit-") as directory:
+            knowledge = Path(directory) / "knowledge"
+            data_dir = knowledge / "00-data"
+            data_dir.mkdir(parents=True)
+            source = data_dir / "blocks.json"
+            source.write_text(json.dumps({"records": [
+                {"id": "anchor", "name": "anchor block", "health": 100},
+                {"description": "record without a stable selector", "health": 50},
+            ]}, ensure_ascii=False), encoding="utf-8")
+            rel = "knowledge/00-data/blocks.json"
+            raw_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+            allowed = {rel: source}
+            snapshot = {
+                "scope": "knowledge", "corpus_sha256": "a" * 64,
+                "source_revision": "b" * 40, "source_worktree_dirty": False,
+                "knowledge_index_sha256": "c" * 64,
+                "index": {"state": "available"}, "_allowed_paths": allowed,
+            }
+            with patch.object(kb, "DATA_DIR", data_dir):
+                summary = next(text for name, text in kb._data_summaries()
+                               if name == "00-data/blocks.json")
+                chunks = kb._section_chunks(summary, "00-data/blocks.json", "data")
+            self.assertEqual(len(chunks), 1)
+            chunk = chunks[0]
+            self.assertIn("record without a stable selector", chunk["text"])
+            hit = {**chunk, "path": rel, "content_hash": raw_hash}
+            self.assertIsNone(queries._data_summary_selector(hit, rel, source.read_bytes()))
+            with patch.object(queries, "_knowledge_snapshot", return_value=snapshot), \
+                    patch.object(queries, "_knowledge_legacy", return_value={
+                        "mode": "sparse", "mode_source": "explicit", "hits": [hit],
+                    }), patch.object(queries, "_trusted_path", return_value=source):
+                result = queries._compact_search({
+                    "query": "record without a stable selector", "response_mode": "compact",
+                })
+            self.assertEqual(result["status"], "no_evidence_ref")
+            self.assertEqual(result["unavailable_hits"], 1)
+            self.assertEqual(result["hits"], [])
 
     def test_structured_unknown_does_not_fall_through(self):
         with patch.object(kb_grep, "search", side_effect=AssertionError("must not retrieve")):

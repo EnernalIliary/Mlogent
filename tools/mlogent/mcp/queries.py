@@ -491,7 +491,7 @@ def _selector_records(data) -> list[dict]:
 
 
 def _data_summary_selector(hit: dict, path: str, raw: bytes) -> str | None:
-    """Map one synthetic JSON summary line back to a unique source record."""
+    """Map a single-record JSON summary chunk back to its source record."""
     start, end = hit.get("start"), hit.get("end")
     if type(start) is not int or type(end) is not int or start < 1 or end < start:
         return None
@@ -506,25 +506,29 @@ def _data_summary_selector(hit: dict, path: str, raw: bytes) -> str | None:
         return None
     records = _selector_records(data)
     lines = summary.splitlines()
-    values = set()
-    for line_no in range(start, min(end, len(lines)) + 1):
-        line = lines[line_no - 1]
-        match = re.match(r"^-\s+([A-Za-z0-9_.-]{1,128})(?:\s|:)", line)
-        if not match:
-            continue
-        value = match.group(1)
-        id_matches = [row for row in records if str(row.get("id")) == value]
-        if len(id_matches) == 1:
-            values.add("id=" + value)
-            continue
-        if id_matches:
-            return None
-        name_matches = [row for row in records if str(row.get("name")) == value]
-        if len(name_matches) == 1:
-            values.add("name=" + value)
-        elif name_matches:
-            return None
-    return next(iter(values)) if len(values) == 1 else None
+    chunk_lines = lines[start - 1:min(end, len(lines))]
+    # A chunk can contain several generated record summaries. FTS only proves
+    # that the chunk matched; it cannot prove which row matched. Refuse to
+    # point at one addressable row when another row in the same chunk could
+    # have been the retrieval target. The "?" placeholder is still counted.
+    record_lines = [line for line in chunk_lines
+                    if line.startswith("- ")
+                    and not line.startswith(("- meta:", "- …"))]
+    if len(record_lines) != 1:
+        return None
+    match = re.match(r"^-\s+([A-Za-z0-9_.-]{1,128})(?:\s|:)", record_lines[0])
+    if not match:
+        return None
+    value = match.group(1)
+    id_matches = [row for row in records if str(row.get("id")) == value]
+    if len(id_matches) == 1:
+        return "id=" + value
+    if id_matches:
+        return None
+    name_matches = [row for row in records if str(row.get("name")) == value]
+    if len(name_matches) == 1:
+        return "name=" + value
+    return None
 
 
 def _read_reference(args: dict) -> dict:
