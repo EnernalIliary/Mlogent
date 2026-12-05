@@ -60,7 +60,7 @@ _CONTROLLED_TERMS = (
     # Narrow bilingual bridges for reviewed Calibration misses. Keep these
     # phrase-level and tied to the wording used by the active Knowledge corpus.
     ("参数单位", ("seconds",)),
-    ("同步", ("sync",)),
+    ("同步", ("clientdata",)),
     ("其他玩家", ("clientdata",)),
     ("撞碎", ("unitMoveBreakable", "smashed")),
 )
