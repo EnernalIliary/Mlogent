@@ -129,7 +129,7 @@ def _version_matches(requested: str, versions) -> bool:
 #     （docs/ 与 tools/*.py 一并可召回）；显式 kind= 时无论开关都放行全库。
 #     注意：工具/文档类问题在默认档下**根本召回不到源码**，题面一变换就只见近义词——CLI 会
 #     在最高 sim < 0.45 时提示改用 --kind 或置 0。
-#   B KB_DEDUPE_FILE=0     结果按文件去重（k 数文档，同文件 top3 块合并、正文裁 1200 字）
+#   B KB_DEDUPE_FILE=1（默认）按文件去重（k 数文档，同文件 top3 块合并、正文裁 1200 字）；=0 返回 top-k 块（旧行为）
 #   C KB_ASCII_BOOST=0     FTS 标识符加权（×2）+ dense 权重下调（0.7）
 def _flag(name: str, default: str = "1") -> bool:
     return os.environ.get(name, default).strip().lower() not in ("0", "false", "no", "off", "")
@@ -914,10 +914,10 @@ def _search_unlocked(query: str, k: int = 6, kind: str | None = None,
         out = []
         for cid in ordered:
             r = by_id[cid]
-        out.append({"path": r[1], "start": r[2], "end": r[3], "kind": r[4],
+            out.append({"path": r[1], "start": r[2], "end": r[3], "kind": r[4],
                         "heading": r[5], "text": r[6], "score": round(scores[cid], 4),
-                    "sim": round(sim_by_id.get(cid, 0.0), 3),
-                    **_result_metadata(r)})
+                        "sim": round(sim_by_id.get(cid, 0.0), 3),
+                        **_result_metadata(r)})
         return out
 
     # B：k 数文档而不是 chunk —— 同一 .md 的连号块合并成一条，正文裁到 1200 字符。
