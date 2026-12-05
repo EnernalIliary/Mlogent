@@ -517,19 +517,15 @@ def _data_summary_selector(hit: dict, path: str, raw: bytes) -> str | None:
         return None
     if hit.get("text") != "\n".join(record_lines):
         return None
-    match = re.match(r"^-\s+([A-Za-z0-9_.-]{1,128})(?:\s|:)", record_lines[0])
+    match = re.match(
+        r"^-\s+(id|name)=([A-Za-z0-9_.-]{1,128})(?:\s|:)", record_lines[0])
     if not match:
         return None
-    value = match.group(1)
-    id_matches = [row for row in records if str(row.get("id")) == value]
-    if len(id_matches) == 1:
-        return "id=" + value
-    if id_matches:
+    field, value = match.groups()
+    matches = [row for row in records if str(row.get(field)) == value]
+    if len(matches) != 1:
         return None
-    name_matches = [row for row in records if str(row.get("name")) == value]
-    if len(name_matches) == 1:
-        return "name=" + value
-    return None
+    return f"{field}={value}"
 
 
 def _read_reference(args: dict) -> dict:

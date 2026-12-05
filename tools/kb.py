@@ -412,11 +412,23 @@ def _data_summaries() -> list[tuple[str, str]]:
         for r in recs[:400]:
             if not isinstance(r, dict):
                 continue
-            rid = r.get("id") or r.get("name") or "?"
+            raw_id = r.get("id")
+            raw_name = r.get("name")
+            if raw_id is not None and str(raw_id) != "":
+                identity_field, identity_value = "id", str(raw_id)
+            elif raw_name is not None and str(raw_name) != "":
+                identity_field, identity_value = "name", str(raw_name)
+            else:
+                identity_field, identity_value = None, "?"
+            if (identity_field is not None
+                    and re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", identity_value)):
+                identity = f"{identity_field}={identity_value}"
+            else:
+                identity = "?"
             name = r.get("name") or ""
             kv = [f"{k}={_fmt_val(v)}" for k, v in r.items()
                   if k not in ("id", "name", "src", "ver", "tags", "notes", "meta")]
-            line = f"- {rid} {name}: " + ", ".join(kv[:8])
+            line = f"- {identity} {name}: " + ", ".join(kv[:8])
             if r.get("src"):
                 line += f" [src: {r.get('src')}]"
             if r.get("ver"):
@@ -709,7 +721,7 @@ def _build_index(conn: sqlite3.Connection, output: Path, quiet: bool = False) ->
         ("embedding_model", EMB_MODEL), ("embedding_dimensions", str(len(vecs[0]))),
         ("corpus_manifest_sha256", corpus_manifest), ("source_revision", revision),
         ("source_worktree_dirty", "1" if dirty else "0"),
-        ("data_record_text_version", "record-content-v1"),
+        ("data_record_text_version", "record-content-v2"),
     ])
     conn.commit()
     n = conn.execute("SELECT count(*) FROM chunks").fetchone()[0]
@@ -953,7 +965,7 @@ def _search_unlocked(query: str, k: int = 6, kind: str | None = None,
     data_candidate_ids = {cid for cid in candidate_ids if by_id[cid][4] == "data"}
     record_content_match_ids = (
         _fts_column_match_ids(conn, query, "text", data_candidate_ids)
-        if index_features.get("data_record_text_version") == "record-content-v1"
+        if index_features.get("data_record_text_version") == "record-content-v2"
         else set())
     conn.close()
     # RRF 的分数是「名次倒数」(1/(60+rank))，同分区分度必然只有百分之几 —— 报告里那串

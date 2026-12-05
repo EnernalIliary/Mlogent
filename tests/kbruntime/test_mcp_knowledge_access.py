@@ -570,7 +570,7 @@ class McpKnowledgeAccess(unittest.TestCase):
                 chunks = kb._section_chunks(summaries[0][1], summaries[0][0], "data")
             self.assertEqual(len(chunks), 1)
             chunk = chunks[0]
-            self.assertIn("- anchor anchor block", chunk["text"])
+            self.assertIn("- id=anchor anchor block", chunk["text"])
             self.assertNotIn("- ? :", chunk["text"])
             record_text, metadata_text = kb._data_summary_index_fields(chunk)
             hit = {**chunk, "path": "knowledge/" + chunk["path"],
@@ -677,7 +677,7 @@ class McpKnowledgeAccess(unittest.TestCase):
                 conn.execute("INSERT INTO fts(rowid,text,heading,path) VALUES (1,?,?,?)",
                              (record_text, metadata_text, rel))
                 conn.execute("INSERT INTO index_meta VALUES (?,?)",
-                             ("data_record_text_version", "record-content-v1"))
+                             ("data_record_text_version", "record-content-v2"))
                 conn.commit()
 
             allowed = {rel: source}
@@ -741,7 +741,7 @@ class McpKnowledgeAccess(unittest.TestCase):
                 # hit text must equal the source's record-only summary slice.
                 with closing(sqlite3.connect(db)) as conn:
                     conn.execute("INSERT INTO index_meta VALUES (?,?)",
-                                 ("data_record_text_version", "record-content-v1"))
+                                 ("data_record_text_version", "record-content-v2"))
                     conn.commit()
                 forged_marker_hit = queries.knowledge({
                     "query": "buildstamp_unique", "response_mode": "compact"})
@@ -794,7 +794,126 @@ class McpKnowledgeAccess(unittest.TestCase):
                 self.assertIn("buildstamp_unique", row[1])
                 self.assertIn("blocks.json", row[1])
                 self.assertEqual(metadata.get("data_record_text_version"),
-                                 "record-content-v1")
+                                 "record-content-v2")
+
+    def test_data_selector_disambiguates_id_name_and_rejects_duplicates(self):
+        def run_case(case_name, records, query, expected_selector=None):
+            with tempfile.TemporaryDirectory(prefix="mlog-kb-selector-" + case_name + "-") as directory:
+                root = Path(directory)
+                knowledge = root / "knowledge"
+                data_dir = knowledge / "00-data"
+                data_dir.mkdir(parents=True)
+                source = data_dir / "identity.json"
+                source.write_text(json.dumps({"records": records}, ensure_ascii=False),
+                                  encoding="utf-8")
+                rel = "knowledge/00-data/identity.json"
+                raw_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+                with patch.object(kb, "DATA_DIR", data_dir):
+                    summary = next(text for name, text in kb._data_summaries()
+                                   if name == "00-data/identity.json")
+                    chunks = kb._section_chunks(summary, "00-data/identity.json", "data")
+                indexed_chunks = []
+                for chunk in chunks:
+                    record_text, metadata_text = kb._data_summary_index_fields(chunk)
+                    self.assertEqual(len(record_text.splitlines()), 1)
+                    indexed_chunks.append((chunk, record_text, metadata_text))
+
+                db = root / "kb.sqlite3"
+                with closing(sqlite3.connect(db)) as conn:
+                    conn.execute("""CREATE TABLE chunks (
+                        id INTEGER PRIMARY KEY, path TEXT, start INTEGER, end INTEGER,
+                        kind TEXT, heading TEXT, text TEXT, vec BLOB, meta_json TEXT,
+                        content_hash TEXT
+                    )""")
+                    conn.execute("""CREATE VIRTUAL TABLE fts USING fts5(
+                        text, heading, path, content='chunks', content_rowid='id',
+                        tokenize='trigram')""")
+                    conn.execute("CREATE TABLE index_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+                    for chunk_id, (chunk, record_text, metadata_text) in enumerate(
+                            indexed_chunks, 1):
+                        conn.execute("""INSERT INTO chunks VALUES
+                            (?, ?, ?, ?, 'data', ?, ?, ?, '{}', ?)""",
+                            (chunk_id, rel, chunk["start"], chunk["end"],
+                             metadata_text, record_text, b"", raw_hash))
+                    conn.execute("INSERT INTO fts(rowid,text,heading,path) "
+                                 "SELECT id,text,heading,path FROM chunks")
+                    conn.execute("INSERT INTO index_meta VALUES (?,?)",
+                                 ("data_record_text_version", "record-content-v2"))
+                    conn.commit()
+
+                allowed = {rel: source}
+                snapshot = {
+                    "scope": "knowledge", "corpus_sha256": "a" * 64,
+                    "source_revision": "b" * 40, "source_worktree_dirty": False,
+                    "knowledge_index_sha256": "c" * 64,
+                    "index": {"state": "available"}, "_allowed_paths": allowed,
+                }
+                with ExitStack() as stack:
+                    stack.enter_context(patch.dict(os.environ, {"KB_MODE": "sparse"}))
+                    stack.enter_context(patch.object(kb, "DB_PATH", db))
+                    stack.enter_context(patch.object(kb, "ROOT", root))
+                    stack.enter_context(patch.object(kb, "DATA_DIR", data_dir))
+                    stack.enter_context(patch.object(kb, "DEDUPE_FILE", False))
+                    stack.enter_context(patch.object(kb, "_corpus_metadata", return_value={}))
+                    stack.enter_context(patch.object(
+                        queries, "_structured_lookup", return_value=None))
+                    stack.enter_context(patch.object(
+                        queries, "_knowledge_snapshot", side_effect=lambda: dict(snapshot)))
+                    stack.enter_context(patch.object(
+                        queries, "_trusted_path", return_value=source))
+                    result = queries.knowledge({
+                        "query": query, "k": 1, "response_mode": "compact"})
+                    if expected_selector is None:
+                        self.assertEqual(result["status"], "no_evidence_ref", case_name)
+                        self.assertEqual(result["unavailable_hits"], 1, case_name)
+                        self.assertEqual(result["hits"], [], case_name)
+                        return result, None
+
+                    self.assertEqual(result["status"], "ok", case_name)
+                    self.assertEqual(len(result["hits"]), 1, case_name)
+                    hit = result["hits"][0]
+                    self.assertEqual(hit["selector"], expected_selector, case_name)
+                    read = queries.knowledge({
+                        "action": "read", "evidence_ref": hit["evidence_ref"]})
+                    self.assertEqual(read["status"], "ok", case_name)
+                    return result, read
+
+        # Keep each generated record under the 1,400-character chunk limit,
+        # while forcing adjacent rows into separate chunks so the test proves
+        # Search -> Read identity rather than exercising only ambiguous-chunk
+        # rejection.
+        filler = " supporting detail " + "x" * 900
+        result, read = run_case("name-id-collision", [
+            {"name": "42", "health": 100,
+             "description": "nameonlytargetmarker" + filler},
+            {"id": "42", "name": "other", "health": 50,
+             "description": "nameonlydistractor" + filler},
+        ], "nameonlytargetmarker", "name=42")
+        self.assertEqual(read["record"]["health"], 100)
+        self.assertNotIn("id", read["record"])
+
+        result, read = run_case("id-name-cross-collision", [
+            {"id": "first-id", "name": "shared-id-name", "health": 101,
+             "description": "idnametargetmarker" + filler},
+            {"id": "shared-id-name", "name": "other", "health": 51,
+             "description": "idnamedistractor" + filler},
+        ], "idnametargetmarker", "id=first-id")
+        self.assertEqual(read["record"]["health"], 101)
+        self.assertEqual(read["record"]["name"], "shared-id-name")
+
+        run_case("duplicate-name", [
+            {"name": "same-name", "health": 102,
+             "description": "duplicatenametargetmarker" + filler},
+            {"name": "same-name", "health": 52,
+             "description": "duplicatenamedistractor" + filler},
+        ], "duplicatenametargetmarker")
+
+        run_case("duplicate-id", [
+            {"id": "same-id", "name": "first", "health": 103,
+             "description": "duplicateidtargetmarker" + filler},
+            {"id": "same-id", "name": "second", "health": 53,
+             "description": "duplicateiddistractor" + filler},
+        ], "duplicateidtargetmarker")
 
     def test_multirecord_chunk_hit_on_unlocatable_row_gets_no_evidence_ref(self):
         with tempfile.TemporaryDirectory(prefix="mlog-kb-data-ambiguous-hit-") as directory:
