@@ -353,6 +353,7 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
         self.assertTrue(row["read_matches_expected_reference"])
         self.assertEqual(row["expected_evidence_coverage"], "covered")
         self.assertEqual(report["read_integrity"]["full_read_rate"], 1.0)
+        self.assertEqual(report["totals"]["full_read_rate"], 1.0)
         self.assertEqual(report["read_integrity"]["page_request_count"], 3)
         self.assertEqual(client.read_calls, 3)
         self.assertEqual(client.read_arguments[0], {
@@ -418,6 +419,8 @@ class RemoteAcceptanceHelpersTest(unittest.TestCase):
         self.assertTrue(row["read_union_matches_expected_reference"])
         self.assertEqual(row["expected_evidence_coverage"], "covered")
         self.assertEqual(report["read_integrity"]["full_read_rate"], 1.0)
+        self.assertEqual(report["totals"]["readable_evidence_count"], 3)
+        self.assertEqual(report["totals"]["full_read_rate"], 1.0)
         self.assertEqual([entry["read_line_range"] for entry in row["read_references"]],
                          [chunk["line_range"] for chunk in chunks])
 

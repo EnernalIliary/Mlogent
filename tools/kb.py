@@ -863,7 +863,8 @@ def _fts_column_match_ids(conn: sqlite3.Connection, query: str,
 
 
 def _sparse(conn, query: str, candidates: int,
-            allowed_ids: set[int] | None = None) -> list[tuple[int, float]]:
+            allowed_ids: set[int] | None = None,
+            boost_queries: list[tuple[str, ...]] | None = None) -> list[tuple[int, float]]:
     """Run FTS ranking within the already-filtered corpus candidate set.
 
     Filtering after LIMIT is incorrect: out-of-scope code can consume all sparse
@@ -904,6 +905,23 @@ def _sparse(conn, query: str, candidates: int,
                         got[rid] = (2.0, float(s))
             except sqlite3.OperationalError:
                 pass
+    for terms in boost_queries or []:
+        tokens = [term for term in terms if isinstance(term, str) and len(term) >= 3]
+        if len(tokens) < 2:
+            continue
+        conjunction = " AND ".join('"' + term.replace('"', '""') + '"'
+                                    for term in tokens)
+        try:
+            for rid, score in conn.execute(
+                    "SELECT fts.rowid, bm25(fts) FROM fts" + join +
+                    " WHERE fts MATCH ? ORDER BY bm25(fts) LIMIT ?",
+                    (conjunction, candidates)):
+                if rid in got:
+                    got[rid] = (2.0, min(got[rid][1], float(score)))
+                else:
+                    got[rid] = (2.0, float(score))
+        except sqlite3.OperationalError:
+            pass
     best: dict[int, float] = {}
     weight: dict[int, float] = {}
     for rid, (w, s) in got.items():
@@ -925,7 +943,10 @@ def _search_unlocked(query: str, k: int = 6, kind: str | None = None,
     返回项里的 score 是 RRF 融合分（名次派生，区分度天生只有百分之几），sim 是与问题的
     余弦相似度（可读的相关性），二者用途不同：排序看 score，判断「像不像」看 sim。
     """
+    conjunctive_boosts = []
     if cjken is not None:
+        conjunctive_boosts = [terms for _phrase, terms in
+                              cjken.conjunctive_matches(query)]
         query = cjken.expand(query)[0]
     if scope not in ("knowledge", "all"):
         raise ValueError("scope must be knowledge or all")
@@ -984,7 +1005,8 @@ def _search_unlocked(query: str, k: int = 6, kind: str | None = None,
         dense = list(np.argsort(-sims)[:candidates])
     if retrieval_mode in ("hybrid", "sparse"):
         sparse = _sparse(conn, query, candidates,
-                         allowed_ids={r[0] for r in rows})
+                         allowed_ids={r[0] for r in rows},
+                         boost_queries=conjunctive_boosts)
     candidate_ids = {rows[i][0] for i in dense}
     candidate_ids.update(cid for cid, _weight in sparse if cid in by_id)
     data_candidate_ids = {cid for cid in candidate_ids if by_id[cid][4] == "data"}
