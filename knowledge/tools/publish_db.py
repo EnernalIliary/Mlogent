@@ -11,6 +11,7 @@ import datetime as dt
 import os
 import sqlite3
 import sys
+import tempfile
 from contextlib import closing
 from pathlib import Path
 
@@ -19,6 +20,26 @@ def _connect(path: Path, *, readonly: bool = False):
     if readonly:
         return sqlite3.connect(f"file:{path.resolve().as_posix()}?mode=ro", uri=True)
     return sqlite3.connect(str(path))
+
+
+def _validate_fts_index(path: Path) -> None:
+    """Run FTS5's external-content consistency check against an isolated copy.
+
+    FTS5 exposes integrity-check as an INSERT control command, which a read-only
+    connection rejects. A SQLite backup gives the check a consistent snapshot
+    without opening the candidate database for writes.
+    """
+    with tempfile.TemporaryDirectory(prefix="mlogent-fts-check-") as directory:
+        copy = Path(directory) / "candidate.sqlite3"
+        with closing(_connect(path, readonly=True)) as source, closing(_connect(copy)) as target:
+            source.backup(target)
+            target.commit()
+        try:
+            with closing(_connect(copy)) as check:
+                check.execute("INSERT INTO fts(fts, rank) VALUES('integrity-check', 1)")
+                check.commit()
+        except sqlite3.Error as exc:
+            raise ValueError(f"FTS5 integrity_check failed: {exc}") from exc
 
 
 def validate(path: Path, *, require_runtime_schema: bool = True) -> dict:
@@ -35,6 +56,9 @@ def validate(path: Path, *, require_runtime_schema: bool = True) -> dict:
         fts = cx.execute("select count(*) from fts").fetchone()[0]
         if chunks != fts:
             raise ValueError(f"FTS row count differs from chunks: {fts} != {chunks}")
+    _validate_fts_index(path)
+    with closing(_connect(path, readonly=True)) as cx:
+        tables = {row[0] for row in cx.execute("select name from sqlite_master where type='table'")}
         columns = {row[1] for row in cx.execute("pragma table_info(chunks)")}
         if require_runtime_schema:
             if not {"vec", "meta_json", "content_hash"} <= columns or "index_meta" not in tables:
@@ -42,9 +66,15 @@ def validate(path: Path, *, require_runtime_schema: bool = True) -> dict:
             meta = dict(cx.execute("select key,value from index_meta"))
             for key in ("schema_version", "chunker_version", "embedding_model",
                         "embedding_dimensions", "corpus_manifest_sha256", "source_revision",
-                        "source_worktree_dirty"):
+                        "source_worktree_dirty", "data_record_text_version"):
                 if not meta.get(key):
                     raise ValueError(f"index provenance is missing {key}")
+            if meta["chunker_version"] != "kb-chunker-v3":
+                raise ValueError("staged database chunker_version must be 'kb-chunker-v3'")
+            if meta["data_record_text_version"] != "record-content-v2":
+                raise ValueError(
+                    "staged database data_record_text_version must be 'record-content-v2'"
+                )
             if meta["source_worktree_dirty"] != "0":
                 raise ValueError("refusing to publish an index built from a dirty source worktree")
             try:
